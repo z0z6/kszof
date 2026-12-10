@@ -1,0 +1,107 @@
+{
+  "name": "kszof-sosw",
+  "productName": "KSzOF-SOSW",
+  "version": "1.0.0",
+  "description": "KSzOF-SOSW – szkolna ocena funkcjonalna ucznia SOSW (szkoła podstawowa, branżowa, przysposabiająca do pracy): kwestionariusz w obszarach ICF, bank gotowych opisów, kategorie diagnostyczne i agent AI tworzący ocenę opisową do DOCX i PDF.",
+  "main": "src/main/main.js",
+  "author": "z0z6",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/z0z6/kszof.git"
+  },
+  "scripts": {
+    "postinstall": "node scripts/copy-vendor.js",
+    "start": "electron .",
+    "test": "node test/run-tests.js",
+    "questionnaire": "node scripts/build-questionnaire.js",
+    "dist:linux": "electron-builder --linux AppImage deb --publish never",
+    "dist:win": "electron-builder --win nsis portable --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --publish never",
+    "android:sync": "node scripts/copy-vendor.js && cap sync android"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/share": "^8.0.3",
+    "jszip": "^3.10.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.2",
+    "@fontsource-variable/inter": "^5.0.0",
+    "docx": "^9.15.4",
+    "electron": "^45.3.2",
+    "electron-builder": "^26.0.0",
+    "pdfmake": "^0.2.20"
+  },
+  "build": {
+    "appId": "pl.z0z6.kszof",
+    "productName": "KSzOF-SOSW",
+    "artifactName": "KSzOF-SOSW-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.map",
+      "!src/renderer/vendor/pdfmake/**/*",
+      "!src/renderer/vendor/capacitor/**/*",
+      "!src/renderer/platform-android.js",
+      "!node_modules/@capacitor/**/*"
+    ],
+    "afterPack": "build/afterPack.js",
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "executableName": "kszof-sosw",
+      "icon": "build/icon.png",
+      "category": "Office",
+      "synopsis": "Szkolna ocena funkcjonalna ucznia (SOSW)",
+      "maintainer": "z0z6 <z0z6@users.noreply.github.com>",
+      "syncDesktopName": true
+    },
+    "deb": {
+      "artifactName": "KSzOF-SOSW-${version}-linux-${arch}.deb"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "artifactName": "KSzOF-SOSW-${version}-instalator.${ext}",
+      "shortcutName": "KSzOF-SOSW",
+      "uninstallDisplayName": "KSzOF-SOSW"
+    },
+    "portable": {
+      "artifactName": "KSzOF-SOSW-${version}-portable.exe"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.education",
+      "identity": null,
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "artifactName": "KSzOF-SOSW-${version}-mac-${arch}.${ext}"
+    }
+  },
+  "desktopName": "kszof-sosw.desktop"
+}
