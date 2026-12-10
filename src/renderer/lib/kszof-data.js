@@ -52,7 +52,7 @@
   // Obszary aktywności i uczestniczenia (ICF, rozdziały d1–d9)
   const AREAS = [
     {
-      id: 'a1', no: 1, icf: 'd1', name: 'Uczenie się i stosowanie wiedzy',
+      id: 'a1', official: 'a', no: 1, icf: 'd1', name: 'Uczenie się i stosowanie wiedzy',
       law: 'zaangażowanie, tempo, koncentracja, samodzielność, styl uczenia się, czytanie, pisanie, liczenie',
       items: [
         it('a1.1', 'd160', 'Skupia uwagę na zadaniu przez czas odpowiedni do wieku i rodzaju zadania.'),
@@ -71,7 +71,7 @@
       ]
     },
     {
-      id: 'a2', no: 2, icf: 'd2', name: 'Ogólne zadania i obowiązki',
+      id: 'a2', official: 'b', no: 2, icf: 'd2', name: 'Ogólne zadania i obowiązki',
       law: 'organizacja pracy, radzenie sobie ze zmianami w planie lekcji, punktualność, frekwencja',
       items: [
         it('a2.1', 'd210', 'Podejmuje zadanie po poleceniu skierowanym do całej grupy.'),
@@ -87,7 +87,7 @@
       ]
     },
     {
-      id: 'a3', no: 3, icf: 'd3', name: 'Porozumiewanie się',
+      id: 'a3', official: 'c', no: 3, icf: 'd3', name: 'Porozumiewanie się',
       law: 'język, komunikacja werbalna i niewerbalna, rozumienie poleceń, prowadzenie dialogu',
       items: [
         it('a3.1', 'd310', 'Rozumie proste komunikaty słowne w codziennych sytuacjach.'),
@@ -103,7 +103,7 @@
       ]
     },
     {
-      id: 'a4', no: 4, icf: 'd4', name: 'Motoryka i poruszanie się, w tym mobilność i aktywność manualna',
+      id: 'a4', official: 'd', no: 4, icf: 'd4', name: 'Motoryka, poruszanie się, w tym mobilność i aktywność manualna',
       law: 'sprawność, koordynacja, grafomotoryka',
       items: [
         it('a4.1', 'd410–d415', 'Zmienia i utrzymuje pozycję ciała odpowiednią do zajęć.'),
@@ -117,7 +117,7 @@
       ]
     },
     {
-      id: 'a5', no: 5, icf: 'd5', name: 'Dbanie o siebie, samoobsługa i samodzielność',
+      id: 'a5', official: 'e', no: 5, icf: 'd5', name: 'Dbanie o siebie, samoobsługa i samodzielność',
       law: 'samoobsługa, higiena, dbanie o zdrowie i bezpieczeństwo',
       items: [
         it('a5.1', 'd510', 'Myje i osusza ręce, twarz oraz ciało.'),
@@ -131,7 +131,7 @@
       ]
     },
     {
-      id: 'a6', no: 6, icf: 'd6', name: 'Życie domowe',
+      id: 'a6', official: 'f', no: 6, icf: 'd6', name: 'Życie domowe',
       law: 'w miarę dostępnych informacji – we współpracy z rodziną oraz w internacie lub grupie wychowawczej',
       items: [
         it('a6.1', 'd630', 'Pomaga w przygotowaniu prostych posiłków, nakrywa do stołu i po nim sprząta.'),
@@ -143,7 +143,7 @@
       ]
     },
     {
-      id: 'a7', no: 7, icf: 'd7', name: 'Wzajemne kontakty i związki międzyludzkie',
+      id: 'a7', official: 'g', no: 7, icf: 'd7', name: 'Wzajemne kontakty i związki międzyludzkie',
       law: 'relacje z rówieśnikami i dorosłymi, przestrzeganie zasad, rozwiązywanie konfliktów',
       items: [
         it('a7.1', 'd7200', 'Nawiązuje kontakt z rówieśnikami.'),
@@ -158,7 +158,7 @@
       ]
     },
     {
-      id: 'a8', no: 8, icf: 'd8', name: 'Edukacja szkolna i przygotowanie do pracy',
+      id: 'a8', official: 'prog', no: 8, icf: 'd8', name: 'Edukacja szkolna i przygotowanie do pracy',
       law: 'rola ucznia, realizacja programu nauczania, przygotowanie zawodowe, podstawy ekonomii',
       items: [
         it('a8.1', 'd820', 'Aktywnie uczestniczy w zajęciach edukacyjnych.'),
@@ -174,7 +174,7 @@
       ]
     },
     {
-      id: 'a9', no: 9, icf: 'd9', name: 'Życie w społeczności lokalnej',
+      id: 'a9', official: 'g', no: 9, icf: 'd9', name: 'Życie w społeczności szkolnej i lokalnej',
       law: 'uczestnictwo w życiu szkoły i społeczności, czas wolny, prawa obywatelskie',
       items: [
         it('a9.1', 'd910', 'Uczestniczy w uroczystościach i wydarzeniach szkolnych oraz lokalnych.'),
@@ -185,6 +185,30 @@
         it('a9.6', 'd920', 'Uczestniczy w zajęciach sportowych, kulturalnych lub rekreacyjnych.')
       ]
     }
+  ];
+
+  // Obszary z § 7 ust. 7 pkt 1 lit. b rozporządzenia MEN z 2.03.2026 (opinia szkoły) i pkt 2 (trudności w realizacji programu).
+  // areas – obszary KSzOF-SOSW, które składają się na dany obszar urzędowy.
+  const OFFICIAL_AREAS = [
+    { id: 'a', name: 'Uczenie się i stosowanie wiedzy', areas: ['a1'] },
+    { id: 'b', name: 'Ogólne zadania i obowiązki', areas: ['a2'] },
+    { id: 'c', name: 'Porozumiewanie się', areas: ['a3'] },
+    { id: 'd', name: 'Motoryka, poruszanie się, w tym mobilność i aktywność manualna', areas: ['a4'] },
+    { id: 'e', name: 'Dbanie o siebie, samoobsługa i samodzielność', areas: ['a5'] },
+    { id: 'f', name: 'Życie domowe', areas: ['a6'] },
+    { id: 'g', name: 'Wzajemne kontakty i związki międzyludzkie, życie w społeczności szkolnej i lokalnej', areas: ['a7', 'a9'] }
+  ];
+  const PROGRAM_AREA = { id: 'prog', name: 'Zakres i rodzaj trudności w realizacji programu nauczania', areas: ['a8'] };
+
+  // Zasady formułowania opisu – wspólne dla wskazówek MEN/kuratoriów/poradni (2026) i modelu ICF
+  const WRITING_RULES = [
+    'Opisuj codzienne funkcjonowanie w naturalnych sytuacjach szkolnych – to, co uczeń robi, a nie wyniki pojedynczego badania.',
+    'Zaczynaj od mocnych stron i zainteresowań; trudności opisuj konkretnie: w jakich sytuacjach się pojawiają i jak wpływają na udział w zajęciach.',
+    'Wskazuj warunki: co pomaga (ułatwienia, skuteczne wsparcie), a co utrudnia (bariery w otoczeniu – np. hałas, światło, postawy rówieśników).',
+    'Łącz zachowanie z jego kontekstem i skutkiem (sytuacja → zachowanie → co z tego wynika); pytaj „jak funkcjonuje i czego potrzebuje”, a nie „co jest nie tak”.',
+    'Unikaj etykiet, ocen wartościujących, opisów skupionych wyłącznie na deficytach i opisów statycznych, bez odniesienia do zadań i otoczenia.',
+    'Nie wpisuj w opisie kodów ICF – obszary ICF porządkują opis, a język ma być zrozumiały dla rodziców i specjalistów.',
+    'Traktuj opis jako etap procesu: kończ go praktycznymi wnioskami do dalszej pracy.'
   ];
 
   // Funkcje ciała istotne edukacyjnie – nauczyciel zaznacza OBSERWOWANE sygnały (to nie diagnoza).
@@ -301,5 +325,5 @@
   const itemsFor = (versionId) => AREAS.map((a) => ({ ...a, items: a.items.filter((x) => x.v.includes(versionId)) }));
   const allItems = () => AREAS.flatMap((a) => a.items.map((x) => ({ ...x, area: a.id })));
 
-  return { META, VERSIONS, SCALE, NA, QUALIFIERS, AREAS, BODY, BODY_SCALE, ENV, ENV_SCALE, SUPPORT, SOURCES, OFFICIAL, LAW, itemsFor, allItems };
+  return { META, VERSIONS, SCALE, NA, QUALIFIERS, AREAS, OFFICIAL_AREAS, PROGRAM_AREA, WRITING_RULES, BODY, BODY_SCALE, ENV, ENV_SCALE, SUPPORT, SOURCES, OFFICIAL, LAW, itemsFor, allItems };
 });

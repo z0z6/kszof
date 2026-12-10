@@ -1,7 +1,7 @@
 {
   "name": "kszof-sosw",
   "productName": "KSzOF-SOSW",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "KSzOF-SOSW – szkolna ocena funkcjonalna ucznia SOSW (szkoła podstawowa, branżowa, przysposabiająca do pracy): kwestionariusz w obszarach ICF, bank gotowych opisów, kategorie diagnostyczne i agent AI tworzący ocenę opisową do DOCX i PDF.",
   "main": "src/main/main.js",
   "author": "z0z6",

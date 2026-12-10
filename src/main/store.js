@@ -28,7 +28,8 @@ const DEFAULT_SETTINGS = {
     geminiModel: '', // Gemini – puste = domyślny model konta
     apiModel: 'claude-sonnet-5-5',
     claudePath: '',
-    local: { url: 'http://127.0.0.1:11434', model: '' }
+    // model lokalny: engine 'auto' | 'ollama' | 'lmstudio'; model – nazwa w Ollama; lmsModel – klucz modelu w LM Studio
+    local: { engine: 'auto', url: 'http://127.0.0.1:11434', model: '', lmsUrl: 'http://127.0.0.1:1234', lmsModel: '', ctx: 16384 }
   },
   // Wygląd dokumentu
   template: {
@@ -38,6 +39,7 @@ const DEFAULT_SETTINGS = {
     defaultRefStyle: 'imie',
     defaultDocType: 'ocena',
     numberSections: true,
+    icfCodes: false, // kody ICF (d1…d9) w nagłówkach i tabeli profilu
     font: 'Times New Roman',
     fontSize: 12,
     lineSpacing: 1.5,
@@ -51,7 +53,7 @@ const DEFAULT_SETTINGS = {
   ui: { theme: 'system' }
 };
 
-const DATA_VERSION = 1;
+const DATA_VERSION = 2;
 
 const DEFAULT_DATA = {
   version: DATA_VERSION,
@@ -77,8 +79,9 @@ function deepMerge(base, extra) {
 
 // Uzupełnia dane zapisane przez starsze wersje aplikacji.
 function migrate(data) {
-  // KSzOF-SOSW 1.0 – pierwsza wersja formatu danych
   if (!MODES.includes(data.settings.ai.provider)) data.settings.ai.provider = 'none';
+  // 1.1: nazwy obszarów wg § 7 ust. 7 rozp. MEN z 2.03.2026 i opisy poziomów 0–1 w języku funkcjonalnym
+  if ((data.version || 1) < 2) require('../renderer/lib/bank-updates.js').upgradeLibrary(data.library);
   data.version = DATA_VERSION;
   return data;
 }

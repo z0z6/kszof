@@ -352,13 +352,14 @@ function bindAiEvents() {
 }
 
 // ───────────────────────── model lokalny (Ollama) ─────────────────────────
+// Polecane modele lokalne (grudzień 2026). W LM Studio te same modele wyszukasz po nazwie.
 const RECOMMENDED_LOCAL = [
-  { id: 'SpeakLeash/bielik-11b-v3.0-instruct:Q4_K_M', name: 'Bielik 11B v3', size: '6,7 GB', note: 'Polski model – najlepsza jakość tekstu. Zalecane 16 GB RAM (najlepiej z kartą graficzną).', best: true },
-  { id: 'SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0', name: 'Bielik 4.5B v3', size: '5,1 GB', note: 'Polski model, szybszy – dla komputerów z 8 GB RAM.' }
+  { id: 'gemma4:26b', lms: 'gemma-4-26b-a4b', name: 'Gemma 4 26B A4B', size: '17–18 GB', note: 'Najlepszy do agenta AI (cała ocena). Model MoE – aktywne 4 mld parametrów, więc działa sprawnie także na laptopie z małą kartą graficzną i 32 GB RAM.', best: true },
+  { id: 'SpeakLeash/bielik-11b-v3.1-instruct:Q4_K_M', lms: 'Bielik-11B-v3.1-Instruct', name: 'Bielik 11B v3.1', size: '6,7 GB', note: 'Polski model – najbardziej naturalny styl, szybszy. Dobry do „Wygładź z AI”; wystarczy 16 GB RAM.' }
 ];
 
 async function refreshLocal() {
-  try { state.local.status = await api.localStatus(); } catch (_) { state.local.status = { installed: false, running: false, models: [] }; }
+  try { state.local.status = await api.localStatus(); } catch (_) { state.local.status = { ollama: { installed: false, running: false, models: [] }, lms: { installed: false, running: false, models: [] }, models: [], engine: 'auto', model: '' }; }
   if (state.view === 'settings') rerender(); else renderSidebar();
 }
 
@@ -383,51 +384,136 @@ async function pullModel(name) {
   rerender();
 }
 
+const ENGINE = { lmstudio: { name: 'LM Studio', color: '#6f42c1' }, ollama: { name: 'Ollama', color: '#0a84ff' } };
+const engineChip = (id) => h('span', { class: 'chip engine', style: { background: ENGINE[id].color } }, ENGINE[id].name);
+const shortModel = (name) => String(name || '').split('/').pop().replace(/\.gguf$/i, '');
+
+async function inspectGguf(file) {
+  const L = state.local;
+  try {
+    const info = await api.localInspect(file || null);
+    if (!info) return;
+    L.gguf = info;
+    L.log = '';
+    rerender();
+  } catch (e) { errToast(e); }
+}
+
+async function importGguf(engine) {
+  const L = state.local;
+  if (!L.gguf) return;
+  L.importing = engine;
+  L.log = '';
+  rerender();
+  try {
+    const r = await api.localImport(L.gguf.file, engine);
+    L.status = r.status;
+    L.gguf = null;
+    await loadSettings();
+    toast(`Model ${shortModel(r.name)} jest gotowy (${ENGINE[engine].name}) i ustawiony jako używany.`, 'success', 6000);
+  } catch (e) { errToast(e); }
+  L.importing = false;
+  rerender();
+}
+
+async function useLocal(engine, name) {
+  try { state.local.status = await api.localUse(engine, name); await loadSettings(); rerender(); toast(`Używany model: ${shortModel(name)}`, 'success', 2500); } catch (e) { errToast(e); }
+}
+
+function engineTile(id) {
+  const st = state.local.status[id === 'lmstudio' ? 'lms' : 'ollama'];
+  const dot = st.running ? 'ok' : st.installed ? 'warn' : 'off';
+  const text = st.running ? `działa · ${st.models.length} ${st.models.length === 1 ? 'model' : 'modeli'}`
+    : st.installed ? (id === 'lmstudio' && !st.cli ? 'zainstalowane – uruchom raz aplikację' : 'zainstalowane – nie działa') : 'nie znaleziono';
+  const btns = [];
+  if (id === 'lmstudio') {
+    if (st.cli && !st.running) btns.push(h('button', { class: 'btn sm primary', onclick: (e) => busy(e.currentTarget, async () => { try { state.local.status = await api.localLmsStart(); rerender(); } catch (er) { errToast(er); } }, 'Uruchamiam…') }, iconEl('bolt', 12), 'Uruchom serwer'));
+    if (st.installed) btns.push(h('button', { class: 'btn sm', onclick: async () => { if (!(await api.localLmsOpen())) toast('Nie znalazłem aplikacji LM Studio.', 'error'); } }, 'Otwórz LM Studio'));
+    else btns.push(h('button', { class: 'btn sm', onclick: () => api.openExternal('https://lmstudio.ai/download') }, iconEl('globe', 12), 'lmstudio.ai'));
+  } else {
+    if (st.installed && !st.running) btns.push(h('button', { class: 'btn sm primary', onclick: (e) => busy(e.currentTarget, async () => { try { state.local.status = await api.localStart(); rerender(); } catch (er) { errToast(er); } }, 'Uruchamiam…') }, iconEl('bolt', 12), 'Uruchom'));
+    if (!st.installed) btns.push(h('button', { class: 'btn sm', onclick: installLocal }, iconEl('upload', 12), 'Zainstaluj'));
+  }
+  return h('div', { class: 'engine-tile', style: { '--eng': ENGINE[id].color } },
+    h('div', { class: 'engine-head' }, h('span', { class: 'engine-dot ' + dot }), h('b', null, ENGINE[id].name), h('span', { class: 'muted small' }, text)),
+    h('div', { class: 'engine-btns' }, btns));
+}
+
+function ggufCard() {
+  const L = state.local;
+  const g = L.gguf;
+  const chips = [h('span', { class: 'chip fam' }, g.familyLabel), g.sizeLabel ? h('span', { class: 'chip' }, g.sizeLabel) : null, g.moe ? h('span', { class: 'chip blue' }, `MoE · ${g.experts} ekspertów`) : null, g.quant ? h('span', { class: 'chip' }, g.quant) : null, h('span', { class: 'chip' }, g.sizeText), g.ctxMax ? h('span', { class: 'chip' }, `kontekst do ${Math.round(g.ctxMax / 1024)}K`) : null];
+  const can = g.engines || {};
+  const sug = g.suggestedEngine;
+  const btn = (engine, label) => h('button', { class: 'btn sm' + (sug === engine ? ' primary' : ''), disabled: !can[engine] || L.importing ? true : null, title: can[engine] ? '' : `${ENGINE[engine].name} nie jest zainstalowane`, onclick: () => importGguf(engine) }, iconEl('plus', 12), label + (sug === engine ? ' (zalecane)' : ''));
+  return h('div', { class: 'gguf-card' },
+    h('div', { class: 'gguf-title' }, iconEl('checkCircle', 16), h('b', null, `Rozpoznano: ${g.name}`), h('div', { class: 'spacer' }), h('button', { class: 'icon-btn', title: 'Zamknij', onclick: () => { L.gguf = null; rerender(); }, html: icon('x', 13) })),
+    h('div', { class: 'gguf-chips' }, chips),
+    h('div', { class: 'muted small' }, g.fileName),
+    h('p', { class: 'small', style: { margin: '6px 0' } }, g.note),
+    ...g.warnings.map((w) => h('div', { class: 'note-box warn small' }, iconEl('info', 14), h('div', null, w))),
+    g.already ? h('div', { class: 'engine-btns' }, h('span', { class: 'muted small' }, `Ten model jest już w ${ENGINE[g.already.engine].name}.`), h('button', { class: 'btn sm primary', onclick: () => { L.gguf = null; useLocal(g.already.engine, g.already.name); } }, 'Używaj'))
+      : L.importing ? h('div', { class: 'engine-btns' }, spinner(16), h('span', { class: 'small' }, `Dodaję do ${ENGINE[L.importing].name}… (przy dużych plikach Ollama kopiuje plik – to może potrwać kilka minut)`))
+        : h('div', { class: 'engine-btns' }, btn('lmstudio', 'Dodaj do LM Studio'), btn('ollama', 'Dodaj do Ollama'),
+          !can.lmstudio && !can.ollama ? h('span', { class: 'muted small' }, 'Zainstaluj LM Studio lub Ollama, aby uruchomić ten model.') : null));
+}
+
+function dropZone() {
+  const z = h('div', { class: 'drop-zone' },
+    h('span', { html: icon('upload', 22) }),
+    h('div', null, h('b', null, 'Przeciągnij tutaj pobrany plik modelu .gguf'), h('div', { class: 'muted small' }, 'Aplikacja rozpozna model (np. Gemma 4, Bielik), dobierze ustawienia i doda go do LM Studio albo Ollama.')),
+    h('button', { class: 'btn sm', onclick: () => inspectGguf(null) }, iconEl('folder', 12), 'Wybierz plik…'));
+  z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('over'); });
+  z.addEventListener('dragleave', () => z.classList.remove('over'));
+  z.addEventListener('drop', (e) => {
+    e.preventDefault(); z.classList.remove('over');
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    const p = f && api.pathForFile ? api.pathForFile(f) : '';
+    if (!p) return toast('Nie udało się odczytać ścieżki pliku – użyj przycisku „Wybierz plik…”.', 'error');
+    inspectGguf(p);
+  });
+  return z;
+}
+
 function localCard() {
   const L = state.local;
   const st = L.status;
   const ai = state.settings.ai;
+  const wrap = h('div', { class: 'account local-card' });
   const logo = (ok) => h('div', { class: 'acc-logo', style: { background: 'linear-gradient(145deg, #5b6b7f, #2f3a48)' } }, h('span', { html: icon('laptop', 22) }), ok ? h('span', { class: 'acc-badge', html: icon('check', 10) }) : null);
-  const head = (title, sub, ...buttons) => h('div', { class: 'acc-row' }, logo(st && st.running && ai.local.model),
-    h('div', { style: { flex: 1, minWidth: 0 } }, h('div', { class: 'acc-title' }, title, h('span', { class: 'chip green' }, 'bezpłatnie, bez limitów')), h('div', { class: 'muted small' }, sub)), ...buttons);
-  const wrap = h('div', { class: 'account' });
-  if (!st) { wrap.append(head('Lokalny model (Ollama)', 'Sprawdzam…', spinner(16))); return wrap; }
-
+  if (!st || !st.ollama) { wrap.append(h('div', { class: 'acc-row' }, logo(false), h('div', { style: { flex: 1 } }, h('div', { class: 'acc-title' }, 'Model lokalny'), h('div', { class: 'muted small' }, 'Sprawdzam LM Studio i Ollama…')), spinner(16))); return wrap; }
   if (L.installing) {
-    wrap.append(head('Instaluję Ollama…', 'Oficjalny instalator z ollama.com (kilka minut).', spinner(18)),
+    wrap.append(h('div', { class: 'acc-row' }, logo(false), h('div', { style: { flex: 1 } }, h('div', { class: 'acc-title' }, 'Instaluję Ollama…'), h('div', { class: 'muted small' }, 'Oficjalny instalator z ollama.com (kilka minut).')), spinner(18)),
       h('pre', { class: 'acc-log', 'data-id': 'local' }, (L.log || '').split('\n').slice(-6).join('\n')));
     return wrap;
   }
-
-  if (!st.installed) {
-    const win = isWinPlatform();
-    wrap.append(head('Lokalny model (Ollama)', 'Model działa na tym komputerze – tekst oceny nie opuszcza dysku. Potrzebny jest bezpłatny program Ollama.',
-      h('button', { class: 'btn primary', onclick: installLocal }, iconEl('upload', 13), 'Zainstaluj Ollama')),
-    h('div', { class: 'acc-sub' },
-      h('div', { class: 'muted small' }, 'Albo zainstaluj ręcznie – wklej w terminalu:'), cmdBox(win ? 'irm https://ollama.com/install.ps1 | iex' : 'curl -fsSL https://ollama.com/install.sh | sh'),
-      h('div', { class: 'acc-links' },
-        h('button', { class: 'btn plain sm', onclick: () => api.openExternal('https://ollama.com/download') }, iconEl('globe', 12), 'ollama.com/download'),
-        h('button', { class: 'btn plain sm', onclick: (e) => busy(e.currentTarget, refreshLocal, 'Sprawdzam…') }, iconEl('refresh', 12), 'Sprawdź'),
-        h('button', { class: 'btn plain sm', onclick: async () => { try { const r = await api.localBrowse(); if (r) { state.local.status = r; rerender(); } } catch (e) { errToast(e); } } }, iconEl('folder', 12), 'Wskaż program…'))));
-    return wrap;
-  }
-
-  if (!st.running) {
-    wrap.append(head('Lokalny model (Ollama)', 'Ollama jest zainstalowany, ale nie działa.',
-      h('button', { class: 'btn primary', onclick: (e) => busy(e.currentTarget, async () => { try { state.local.status = await api.localStart(); rerender(); } catch (er) { errToast(er); } }, 'Uruchamiam…') }, iconEl('bolt', 13), 'Uruchom'),
-      h('button', { class: 'btn', onclick: (e) => busy(e.currentTarget, refreshLocal, 'Sprawdzam…') }, iconEl('refresh', 13), 'Sprawdź')));
-    return wrap;
-  }
-
-  const have = new Set(st.models.map((m) => m.name));
-  const current = ai.local.model && have.has(ai.local.model) ? ai.local.model : '';
-  wrap.append(head('Lokalny model (Ollama)', `Ollama ${st.version} działa · ${st.models.length ? `${st.models.length} ${st.models.length === 1 ? 'model' : 'modele'} na dysku` : 'brak pobranych modeli'}`,
-    st.models.length ? h('button', { class: 'btn', onclick: (e) => busy(e.currentTarget, async () => { try { toast(await api.testAi('local'), 'success', 6000); } catch (er) { errToast(er); } }, 'Testuję…') }, iconEl('bolt', 13), 'Testuj') : null));
+  const cur = st.model;
+  const curEngine = st.engine === 'lmstudio' || (st.engine === 'auto' && ai.local.lmsModel) ? 'lmstudio' : 'ollama';
+  const all = st.models;
+  const have = all.some((m) => m.name === cur && m.engine === curEngine);
+  wrap.append(h('div', { class: 'acc-row' }, logo(have),
+    h('div', { style: { flex: 1, minWidth: 0 } },
+      h('div', { class: 'acc-title' }, 'Model lokalny', h('span', { class: 'chip green' }, 'bezpłatnie, bez limitów')),
+      h('div', { class: 'muted small' }, cur ? h('span', null, 'Używany: ', h('b', null, shortModel(cur)), ' ', engineChip(curEngine), have ? '' : ' – nie znaleziono na tym komputerze') : 'Nie wybrano modelu – wskaż model z listy albo dodaj plik GGUF.')),
+    have ? h('button', { class: 'btn', onclick: (e) => busy(e.currentTarget, async () => { try { toast(await api.testAi('local'), 'success', 6000); } catch (er) { errToast(er); } }, 'Testuję…') }, iconEl('bolt', 13), 'Testuj') : null,
+    have && curEngine === 'lmstudio' ? h('button', { class: 'btn', title: 'Wczytaj model do pamięci teraz, żeby pierwsza ocena nie czekała', onclick: (e) => busy(e.currentTarget, async () => { try { state.local.status = await api.localWarmup(); toast('Model jest załadowany', 'success'); rerender(); } catch (er) { errToast(er); } }, 'Ładuję…') }, iconEl('cpu', 13), 'Załaduj teraz') : null));
 
   const sub = h('div', { class: 'acc-sub' });
-  if (st.models.length) {
-    sub.append(h('div', { class: 'plan-row' }, h('span', { class: 'muted small' }, 'Używany model:'),
-      select([{ value: '', label: '— wybierz —' }, ...st.models.map((m) => ({ value: m.name, label: `${m.name}${m.params ? ' · ' + m.params : ''} · ${gb(m.size)}` }))], current, async (v) => { await saveSettings({ ai: { local: { model: v } } }, true); rerender(); }, { style: { maxWidth: '420px' } })));
+  sub.append(h('div', { class: 'engine-row' }, engineTile('lmstudio'), engineTile('ollama')));
+  sub.append(L.gguf ? ggufCard() : dropZone());
+  if (L.log && (L.importing || /Ładuję|import|Gotowe|error|Błąd/i.test(L.log))) sub.append(h('pre', { class: 'acc-log', 'data-id': 'local' }, L.log.split('\n').slice(-6).join('\n')));
+
+  if (all.length) {
+    sub.append(h('div', { class: 'muted small', style: { marginTop: '12px' } }, 'Modele na tym komputerze:'));
+    const sorted = [...all].sort((a, b) => (gRank(a) - gRank(b)) || a.name.localeCompare(b.name));
+    for (const m of sorted) {
+      const on = m.name === cur && m.engine === curEngine;
+      sub.append(h('div', { class: 'model-row' + (on ? ' on' : '') },
+        h('div', { style: { flex: 1, minWidth: 0 } },
+          h('div', { class: 'acc-title' }, shortModel(m.display || m.name), engineChip(m.engine), m.params ? h('span', { class: 'chip' }, m.params) : null, m.size ? h('span', { class: 'chip' }, gb(m.size)) : null, gRank(m) === 1 ? h('span', { class: 'chip blue' }, 'zalecany') : null),
+          h('div', { class: 'muted small' }, m.note)),
+        on ? h('span', { class: 'chip green' }, iconEl('check', 11), 'używany') : h('button', { class: 'btn sm', onclick: () => useLocal(m.engine, m.name) }, 'Używaj')));
+    }
   }
   if (L.pulling) {
     sub.append(h('div', { class: 'pull' },
@@ -435,20 +521,20 @@ function localCard() {
       h('div', { class: 'pull-bar' }, h('span', { style: { width: L.pulling.total ? Math.round((L.pulling.completed / L.pulling.total) * 100) + '%' : '0%' } })),
       h('div', { class: 'pull-row' }, h('span', { class: 'pull-text muted small' }, pullText(L.pulling)), h('button', { class: 'btn sm', onclick: () => api.localCancelPull() }, 'Przerwij'))));
   }
-  sub.append(h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'Polecane modele do pisania po polsku:'));
+  sub.append(h('div', { class: 'muted small', style: { marginTop: '12px' } }, 'Polecane do pisania ocen po polsku:'));
   for (const m of RECOMMENDED_LOCAL) {
-    const got = have.has(m.id);
+    const got = all.some((x) => x.name === m.id || [x.name, x.display, x.path].join(' ').toLowerCase().includes(m.lms.toLowerCase()));
     sub.append(h('div', { class: 'model-row' },
-      h('div', { style: { flex: 1, minWidth: 0 } }, h('div', { class: 'acc-title' }, m.name, h('span', { class: 'chip' }, m.size), m.best ? h('span', { class: 'chip blue' }, 'zalecany') : null), h('div', { class: 'muted small' }, m.note)),
-      got ? (current === m.id ? h('span', { class: 'chip green' }, iconEl('check', 11), 'używany') : h('button', { class: 'btn sm', onclick: async () => { await saveSettings({ ai: { local: { model: m.id } } }, true); rerender(); } }, 'Używaj'))
-        : h('button', { class: 'btn sm primary', disabled: L.pulling ? true : null, onclick: () => pullModel(m.id) }, iconEl('arrowDown', 12), 'Pobierz')));
+      h('div', { style: { flex: 1, minWidth: 0 } }, h('div', { class: 'acc-title' }, m.name, h('span', { class: 'chip' }, m.size), m.best ? h('span', { class: 'chip blue' }, 'zalecany') : null, got ? h('span', { class: 'chip green' }, 'jest na komputerze') : null),
+        h('div', { class: 'muted small' }, m.note, ` W LM Studio wyszukaj: „${m.lms}”.`)),
+      !got && st.ollama.running ? h('button', { class: 'btn sm', disabled: L.pulling ? true : null, onclick: () => pullModel(m.id) }, iconEl('arrowDown', 12), 'Pobierz (Ollama)') : null));
   }
-  const custom = h('input', { class: 'input', style: { flex: 1 }, placeholder: 'inny model z ollama.com, np. SpeakLeash/bielik-11b-v3.1-instruct:Q4_K_M' });
-  sub.append(h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px', width: '100%' } }, custom,
-    h('button', { class: 'btn sm', disabled: L.pulling ? true : null, onclick: () => { if (custom.value.trim()) pullModel(custom.value.trim()); } }, iconEl('arrowDown', 12), 'Pobierz')));
+  sub.append(h('div', { class: 'plan-row', style: { marginTop: '12px' } }, h('span', { class: 'muted small' }, 'Długość kontekstu (ile tekstu model obejmuje naraz):'),
+    select([8192, 16384, 32768].map((n) => ({ value: String(n), label: `${n / 1024}K${n === 16384 ? ' – zalecane' : n === 32768 ? ' – więcej pamięci' : ' – oszczędnie'}` })), String(st.ctx || 16384), async (v) => { await saveSettings({ ai: { local: { ctx: Number(v) } } }, true); state.local.status.ctx = Number(v); })));
   wrap.append(sub);
   return wrap;
 }
+const gRank = (m) => ({ gemma4: 1, bielik: 2, pllum: 3, qwen: 3 }[m.fit] || 5);
 
 async function installLocal() {
   const L = state.local;
@@ -487,7 +573,7 @@ function modeCards() {
   return h('section', { class: 'group' }, h('h3', { class: 'group-title' }, 'Jak aplikacja ma korzystać z AI?'),
     h('div', { class: 'mode-cards' },
       card('none', 'pen', 'Bez AI', 'Kwestionariusz i bank opisów. Nic nie jest nigdzie wysyłane.', 'var(--text-3)'),
-      card('local', 'laptop', 'Lokalny model', 'AI działa na tym komputerze (Ollama). Bezpłatnie i bez limitów.', '#4a5a6e'),
+      card('local', 'laptop', 'Lokalny model', 'AI działa na tym komputerze (LM Studio lub Ollama, pliki GGUF). Bezpłatnie i bez limitów.', '#4a5a6e'),
       card('cloud', 'cloud', 'Konto AI', 'ChatGPT, Gemini lub Claude. Wypróbuj na darmowym planie, płatny plan użyje Twoich limitów.', 'var(--accent)')));
 }
 
@@ -525,7 +611,7 @@ function settingsAi() {
   if (view === 'local') {
     parts.push(h('section', { class: 'group' }, h('h3', { class: 'group-title' }, 'Lokalny model'),
       h('div', { class: 'group-body acc-list' }, localCard()),
-      h('p', { class: 'group-footer' }, 'Model działa wyłącznie na tym komputerze – opisy i notatki nie są nigdzie wysyłane, a korzystanie jest bezpłatne i bez limitów. Jakość i szybkość zależą od komputera: do pisania po polsku najlepsze są modele Bielik.')));
+      h('p', { class: 'group-footer' }, 'Model działa wyłącznie na tym komputerze – opisy i notatki nie są nigdzie wysyłane, a korzystanie jest bezpłatne i bez limitów. Aplikacja sama uruchamia serwer LM Studio i ładuje model przy pierwszym użyciu. Do całej oceny najlepsza jest Gemma 4 26B A4B, do wygładzania tekstu – Bielik 11B v3.1.')));
     if (s.ai.provider !== 'local') parts.push(h('div', { class: 'group' }, h('button', { class: 'btn primary', onclick: () => chooseView('local') }, 'Używaj modelu lokalnego')));
     return h('div', null, parts);
   }

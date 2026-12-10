@@ -17,10 +17,10 @@ const DEF = {
   searchRoots: ['{LOCALAPPDATA}/Programs/Ollama']
 };
 
-// Polecane modele (polskie Bieliki od SpeakLeash + mały model ogólny dla słabszych komputerów).
+// Polecane modele (sprawdzone na ollama.com w grudniu 2026).
 const RECOMMENDED = [
-  { id: 'SpeakLeash/bielik-11b-v3.0-instruct:Q4_K_M', name: 'Bielik 11B v3', size: '6,7 GB', note: 'Polski model – najlepsza jakość tekstu. Zalecane 16 GB RAM.' },
-  { id: 'SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0', name: 'Bielik 4.5B v3', size: '5,1 GB', note: 'Polski model dla komputerów z 8 GB RAM.' }
+  { id: 'gemma4:26b', name: 'Gemma 4 26B A4B', size: '18 GB' },
+  { id: 'SpeakLeash/bielik-11b-v3.1-instruct:Q4_K_M', name: 'Bielik 11B v3.1', size: '6,7 GB' }
 ];
 
 const isCloudModel = (name) => /(^|[:\-])cloud$/i.test(String(name || ''));
@@ -127,17 +127,45 @@ function pull(base, model, onProgress, signal) {
   });
 }
 
-async function chat(base, { model, system, prompt, timeoutMs }) {
-  const r = await request(base, 'POST', '/api/chat', {
+async function chat(base, { model, system, prompt, timeoutMs, temperature, ctx, think }) {
+  const body = {
     model,
     stream: false,
     messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
-    options: { temperature: 0.3, num_ctx: 8192 }
-  }, { timeoutMs: timeoutMs || 8 * 60 * 1000 });
+    // num_ctx: cała ocena z materiałem to kilka–kilkanaście tysięcy tokenów; za mały kontekst Ollama obcina bez ostrzeżenia
+    options: { temperature: temperature == null ? 0.3 : temperature, num_ctx: ctx || 16384 }
+  };
+  if (think === false) body.think = false; // modele „myślące” (Gemma 4, Qwen 3) – bez długiego rozumowania
+  let r;
+  try {
+    r = await request(base, 'POST', '/api/chat', body, { timeoutMs: timeoutMs || 10 * 60 * 1000 });
+  } catch (e) {
+    if (body.think === false && /think/i.test(e.message)) { delete body.think; r = await request(base, 'POST', '/api/chat', body, { timeoutMs: timeoutMs || 10 * 60 * 1000 }); } else throw e;
+  }
   const text = r && r.message && r.message.content;
   if (!text || !String(text).trim()) throw new Error('Model nie zwrócił odpowiedzi.');
   // modele „myślące” mogą dodać blok rozumowania – usuwamy go
   return String(text).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 }
 
-module.exports = { DEF, DEFAULT_URL, RECOMMENDED, isCloudModel, request, version, models, status, start, install, pull, chat, isWin };
+// Import pliku GGUF: `ollama create <nazwa> -f Modelfile` (Ollama kopiuje plik do swojego magazynu modeli).
+function importGguf(customPath, info, modelfileText, workDir, onLog) {
+  const bin = findBinary(DEF, customPath);
+  if (!bin) return Promise.reject(new Error('Nie znaleziono programu Ollama.'));
+  const fs = require('fs');
+  const path = require('path');
+  fs.mkdirSync(workDir, { recursive: true });
+  const mf = path.join(workDir, `${info.slug}.Modelfile`);
+  fs.writeFileSync(mf, modelfileText, 'utf8');
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ['create', info.slug, '-f', mf], { windowsHide: true });
+    let err = '';
+    const log = (d) => { const t = d.toString('utf8'); err += t; onLog && onLog(t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')); };
+    child.stdout.on('data', log);
+    child.stderr.on('data', log);
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(info.slug) : reject(new Error('Ollama nie zaimportował modelu: ' + err.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim().split('\n').slice(-2).join(' ').slice(0, 300)))));
+  });
+}
+
+module.exports = { importGguf, DEF, DEFAULT_URL, RECOMMENDED, isCloudModel, request, version, models, status, start, install, pull, chat, isWin };

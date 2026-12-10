@@ -97,6 +97,14 @@ children.push(body('Od 1 września 2026 r. opinia szkoły o funkcjonowaniu uczni
 children.push(body('Układ obszarów KSzOF-SOSW odpowiada rozdziałom ICF d1–d9 i obszarom wskazanym w przepisach oraz w modelu Szkolnej Oceny Funkcjonalnej. Pozycje kwestionariusza zostały sformułowane od nowa z myślą o uczniach SOSW – także o uczniach z niepełnosprawnością intelektualną w stopniu umiarkowanym lub znacznym, dla których normy standaryzowanego KSzOF nie mają zastosowania.'));
 children.push(body('Jeżeli w szkole przeprowadzono standaryzowany Kwestionariusz Szkolnej Oceny Funkcjonalnej (KSzOF; Gajdzica, Widawska, Byra, Domagała-Zyśk, Jachimczak, Piotrowicz, 2024; wsparcie.gov.pl), jego wyniki (sumy w obszarach, średnie jednostkowe, sten wyniku ogólnego) wpisuje się w części E arkusza. Pozycje i normy tamtego narzędzia znajdują się wyłącznie w jego podręczniku.'));
 
+children.push(body('Kwestionariusz ma 9 obszarów – tak jak model Szkolnej Oceny Funkcjonalnej. Opinia szkoły dla poradni opisuje funkcjonowanie ucznia w 7 obszarach wymienionych w § 7 ust. 7 pkt 1 lit. b rozporządzenia oraz zakres i rodzaj trudności w realizacji programu nauczania (pkt 2). Poniższe zestawienie pokazuje, jak obszary KSzOF-SOSW przechodzą do opinii:'));
+children.push(table([5638, 4000], [
+  ['Obszar w opinii dla poradni (§ 7 ust. 7 rozp. z 2.03.2026)', 'Obszary KSzOF-SOSW'],
+  ...D.OFFICIAL_AREAS.map((oa) => [`${oa.id}) ${oa.name}`, oa.areas.map((id) => { const a = D.AREAS.find((x) => x.id === id); return `${a.no}. ${a.name}`; }).join('\n')]),
+  [D.PROGRAM_AREA.name + ' (pkt 2)', D.PROGRAM_AREA.areas.map((id) => { const a = D.AREAS.find((x) => x.id === id); return `${a.no}. ${a.name}`; }).join('\n')]
+]));
+children.push(gap());
+
 children.push(h2('3. Wersje kwestionariusza'));
 children.push(table([2000, 2600, 5038], [
   ['Wersja', 'Typ szkoły', 'Dla kogo'],
@@ -157,7 +165,11 @@ children.push(h2('9. Wykorzystanie wyników'));
   ['Opisowa ocena klasyfikacyjna – ', 'u uczniów z niepełnosprawnością intelektualną w stopniu umiarkowanym lub znacznym śródroczne i roczne oceny klasyfikacyjne są opisowe (art. 44i ustawy o systemie oświaty); profil KSzOF-SOSW pomaga opisać postępy i potrzeby ucznia.']
 ].forEach(([a, b]) => children.push(bullet([run(a, { bold: true }), run(b)])));
 
-children.push(h2('10. Ochrona danych'));
+children.push(h2('10. Zasady formułowania opisu funkcjonowania'));
+children.push(body('Zasady zebrane ze wskazówek kuratoriów oświaty, poradni psychologiczno-pedagogicznych i materiałów do rozporządzenia z 2 marca 2026 r. Ani MEN, ani ORE nie publikują urzędowego banku gotowych opisów – opisy w aplikacji KSzOF-SOSW są propozycjami do dostosowania do konkretnego ucznia.'));
+D.WRITING_RULES.forEach((r) => children.push(bullet(r)));
+
+children.push(h2('11. Ochrona danych'));
 children.push(body('Wypełnione arkusze zawierają dane osobowe i informacje o zdrowiu ucznia. Przechowuje się je w dokumentacji ucznia zgodnie z zasadami obowiązującymi w szkole. Korzystając z aplikacji KSzOF-SOSW z agentem AI, do modelu trafia wyłącznie treść po usunięciu imienia, nazwiska, PESEL-u, daty urodzenia i adresu – sprawdza to strażnik prywatności przed każdą wysyłką.'));
 
 // Część II – arkusze

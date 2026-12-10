@@ -6,7 +6,9 @@ const crypto = require('crypto');
 
 const { Store } = require('./store');
 const { Accounts } = require('./accounts');
-const { createProvider, providerChain, ACCOUNT_IDS, MODES, DEFS, findClaude } = require('./ai/providers');
+const { createProvider, providerChain, ACCOUNT_IDS, MODES, DEFS, findClaude, localEngine, localModel } = require('./ai/providers');
+const lmstudio = require('./ai/lmstudio');
+const gguf = require('./ai/gguf');
 const cliTools = require('./ai/cli-tools');
 const ollama = require('./ai/ollama');
 const LIB = path.join(__dirname, '..', 'renderer', 'lib');
@@ -48,7 +50,7 @@ function setApiKey(key) {
 }
 
 function getProvider(id) {
-  return createProvider(id || store.settings.ai.provider, store.settings, getApiKey);
+  return createProvider(id || store.settings.ai.provider, store.settings, getApiKey, { onLog: (t) => emit('local:log', t) });
 }
 
 // Konto połączone / odłączone: pierwsze połączone konto staje się używanym, gdy aplikacja działała bez AI
@@ -98,6 +100,60 @@ function aiChain(person) {
 }
 
 function localBase() { return (store.settings.ai.local && store.settings.ai.local.url) || ollama.DEFAULT_URL; }
+function lmsBase() { return (store.settings.ai.local && store.settings.ai.local.lmsUrl) || lmstudio.DEFAULT_URL; }
+const lmsPath = () => (store.settings.ai.paths || {}).lms;
+
+// Stan obu silników modelu lokalnego (Ollama i LM Studio) – wykrywane automatycznie
+async function localStatus() {
+  const [o, l] = await Promise.all([
+    ollama.status(localBase(), (store.settings.ai.paths || {}).local).catch(() => ({ installed: false, running: false, models: [] })),
+    lmstudio.status(lmsBase(), lmsPath()).catch(() => ({ installed: false, running: false, models: [] }))
+  ]);
+  const ai = store.settings.ai;
+  const annotate = (m, engine) => ({ ...m, engine, fit: gguf.paramsForName(m.name).family, note: gguf.familyOf('', m.name).note });
+  return {
+    ollama: { ...o, models: o.models.map((m) => annotate(m, 'ollama')) },
+    lms: { ...l, models: l.models.map((m) => annotate(m, 'lmstudio')) },
+    engine: localEngine(ai), model: localModel(ai), ctx: ai.local.ctx || 16384,
+    installed: o.installed || l.installed, running: o.running || l.running,
+    models: [...o.models.map((m) => annotate(m, 'ollama')), ...l.models.map((m) => annotate(m, 'lmstudio'))]
+  };
+}
+
+// Plik GGUF wskazany w oknie dialogowym albo przeciągnięty do aplikacji
+async function inspectGguf(file) {
+  if (!file) {
+    const r = await dialog.showOpenDialog(win, { title: 'Wskaż pobrany plik modelu (.gguf)', filters: [{ name: 'Model GGUF', extensions: ['gguf'] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    file = r.filePaths[0];
+  }
+  const info = gguf.inspect(file);
+  const st = await localStatus();
+  info.engines = { lmstudio: !!st.lms.cli, ollama: !!st.ollama.installed };
+  info.suggestedEngine = st.lms.cli ? 'lmstudio' : st.ollama.installed ? 'ollama' : null;
+  // ten sam plik już zaimportowany?
+  const already = st.models.find((m) => (m.path && path.basename(m.path).toLowerCase() === info.fileName.toLowerCase()) || m.name === info.slug || m.name.startsWith(info.slug + ':'));
+  if (already) info.already = { engine: already.engine, name: already.name };
+  return info;
+}
+
+async function importGguf(file, engine) {
+  const info = gguf.inspect(file);
+  const log = (t) => emit('local:log', t);
+  let name;
+  if (engine === 'lmstudio') {
+    name = await lmstudio.importFile(lmsPath(), info, log);
+    store.updateSettings({ ai: { provider: 'local', local: { engine: 'lmstudio', lmsModel: name, ctx: info.params.ctx } } });
+  } else {
+    const st = await ollama.status(localBase(), (store.settings.ai.paths || {}).local);
+    if (!st.running) await ollama.start(localBase(), (store.settings.ai.paths || {}).local);
+    await ollama.importGguf((store.settings.ai.paths || {}).local, info, gguf.modelfile(info), path.join(dataDir, 'modele'), log);
+    name = info.slug + ':latest';
+    store.updateSettings({ ai: { provider: 'local', local: { engine: 'ollama', model: name, ctx: info.params.ctx } } });
+  }
+  log(`Gotowe – używany model: ${name}\n`);
+  return { name, engine, status: await localStatus() };
+}
 
 function emit(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -300,34 +356,50 @@ function registerIpc() {
     return accounts.status(id);
   });
 
-  // ── lokalny model (Ollama) ──
-  handle('local:status', () => ollama.status(localBase(), (store.settings.ai.paths || {}).local));
-  handle('local:start', async () => { await ollama.start(localBase(), (store.settings.ai.paths || {}).local); return ollama.status(localBase()); });
+  // ── lokalny model (Ollama i LM Studio) ──
+  handle('local:status', () => localStatus());
+  handle('local:start', async () => { await ollama.start(localBase(), (store.settings.ai.paths || {}).local); return localStatus(); });
+  handle('local:lmsStart', async () => { await lmstudio.startServer(lmsBase(), lmsPath()); return localStatus(); });
+  handle('local:lmsOpen', () => lmstudio.openApp());
   handle('local:install', async () => {
     const r = await ollama.install((text) => emit('local:log', text));
     if (!r.terminal) cliTools.refreshPath();
-    return { ...r, status: await ollama.status(localBase()) };
+    return { ...r, status: await localStatus() };
+  });
+  handle('local:inspect', (file) => inspectGguf(file));
+  handle('local:import', (file, engine) => importGguf(file, engine === 'lmstudio' ? 'lmstudio' : 'ollama'));
+  handle('local:use', async (engine, name) => {
+    const patch = engine === 'lmstudio' ? { engine: 'lmstudio', lmsModel: name } : { engine: 'ollama', model: name };
+    patch.ctx = gguf.paramsForName(name).ctx;
+    store.updateSettings({ ai: { provider: 'local', local: patch } });
+    return localStatus();
+  });
+  // Załadowanie modelu z wyprzedzeniem (LM Studio) – pierwsza ocena nie czeka wtedy na wczytanie kilkunastu GB
+  handle('local:warmup', async () => {
+    const ai = store.settings.ai;
+    if (localEngine(ai) !== 'lmstudio' || !localModel(ai)) return localStatus();
+    await lmstudio.ensureLoaded(lmsBase(), lmsPath(), localModel(ai), ai.local.ctx || 16384, (t) => emit('local:log', t));
+    return localStatus();
   });
   handle('local:pull', async (model) => {
     const name = String(model || '').trim();
     if (!name) throw new Error('Podaj nazwę modelu.');
-    if (ollama.isCloudModel(name)) throw new Error('To model chmurowy Ollama – Skryba korzysta tylko z modeli działających na tym komputerze.');
+    if (ollama.isCloudModel(name)) throw new Error('To model chmurowy Ollama – aplikacja korzysta tylko z modeli działających na tym komputerze.');
     if (pullAbort) throw new Error('Trwa już pobieranie modelu.');
     pullAbort = new AbortController();
     try {
       await ollama.pull(localBase(), name, (p) => emit('local:pull', { model: name, ...p }), pullAbort.signal);
     } finally { pullAbort = null; }
-    const st = await ollama.status(localBase());
     const ai = store.settings.ai;
-    if (!ai.local.model || !st.models.some((m) => m.name === ai.local.model)) store.updateSettings({ ai: { local: { model: name } } });
-    return st;
+    if (!ai.local.model || localEngine(ai) === 'ollama') store.updateSettings({ ai: { local: { engine: 'ollama', model: name, ctx: gguf.paramsForName(name).ctx } } });
+    return localStatus();
   });
   handle('local:cancelPull', () => { if (pullAbort) pullAbort.abort(); return true; });
   handle('local:browse', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Wskaż program Ollama', properties: ['openFile'] });
     if (r.canceled || !r.filePaths[0]) return null;
     store.updateSettings({ ai: { paths: { local: r.filePaths[0] } } });
-    return ollama.status(localBase(), r.filePaths[0]);
+    return localStatus();
   });
 
   // ── bank opisów i zaleceń ──
@@ -351,7 +423,8 @@ function registerIpc() {
     if (o.person) Object.assign(op.person, o.person);
     return store.saveOpinion(op);
   });
-  handle('opinions:get', (id) => mustGet(id));
+  // przy otwarciu: opisy z banku, których nie poprawiano ręcznie, dostają aktualną wersję tekstu z banku
+  handle('opinions:get', (id) => O.refreshAuto(mustGet(id), store.library));
   // refreshPerson = zmieniono dane ucznia: odśwież opisy wstawione z banku i nieedytowane ręcznie
   handle('opinions:save', (op, refreshPerson) => {
     if (!op || !op.id) throw new Error('Nieprawidłowe dane oceny.');

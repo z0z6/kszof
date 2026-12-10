@@ -284,7 +284,7 @@
     const profileTable = () => {
       if (!hasProfile) return;
       const rows = [['Obszar (ICF)', 'Ocenione pozycje', 'Średnia (0–4)', 'Samodzielność', 'Poziom trudności (kwalifikator ICF)']];
-      for (const a of prof) rows.push([`${a.no}. ${a.name} (${a.icf})`, `${a.answered}/${a.total}`, a.mean == null ? '—' : String(a.mean).replace('.', ','), a.percent == null ? '—' : a.percent + '%', a.qualifier == null ? '—' : `${a.qualifier} – ${a.qualifierLabel}`]);
+      for (const a of prof) rows.push([`${a.no}. ${a.name}${T.icfCodes ? ` (${a.icf})` : ''}`, `${a.answered}/${a.total}`, a.mean == null ? '—' : String(a.mean).replace('.', ','), a.percent == null ? '—' : a.percent + '%', a.qualifier == null ? '—' : `${a.qualifier} – ${a.qualifierLabel}`]);
       const ov = S.overall(prof);
       if (ov) rows.push(['Ogółem', '', String(ov.mean).replace('.', ','), ov.percent + '%', `${ov.qualifier} – ${S.qualifierLabel(ov.qualifier)}`]);
       blocks.push({ kind: 'table', widths: [38, 11, 11, 17, 23], header: true, lastBold: !!ov, rows });
@@ -300,8 +300,23 @@
         const t = areaText(op, c);
         if (!t) continue;
         const a = D.AREAS.find((x) => x.id === c.id);
-        subheading(`${a ? a.no + '. ' : ''}${c.name}${a ? ` (${a.icf})` : ''}`);
+        subheading(`${a ? a.no + '. ' : ''}${c.name}${a && T.icfCodes ? ` (${a.icf})` : ''}`);
         body(t);
+      }
+    };
+    // Opinia dla poradni: 7 obszarów z § 7 ust. 7 pkt 1 lit. b (a–g); obszary własne bez odpowiednika (np. obszary dodane do banku) na końcu
+    const officialAreas = () => {
+      const used = new Set();
+      for (const oa of D.OFFICIAL_AREAS) {
+        subheading(`${oa.id}) ${oa.name}`);
+        const texts = oa.areas.map((id) => library.find((c) => c.id === id)).filter(Boolean).map((c) => { used.add(c.id); return areaText(op, c); }).filter(Boolean);
+        if (texts.length) texts.forEach(body);
+        else blocks.push({ kind: 'note', align: 'left', runs: [{ text: 'Brak informacji – obszar wymaga uzupełnienia na podstawie obserwacji.', italic: true }] });
+      }
+      for (const c of library) {
+        if (used.has(c.id) || D.PROGRAM_AREA.areas.includes(c.id)) continue;
+        const t = areaText(op, c);
+        if (t) { subheading(c.name); body(t); }
       }
     };
     const bodySignals = () => {
@@ -353,9 +368,16 @@
       sourcesText();
       profileTable();
       heading('Funkcjonowanie ucznia w obszarach aktywności i uczestniczenia (ICF)');
-      areas();
+      officialAreas();
       strengths('Mocne strony, predyspozycje i uzdolnienia');
-      textSection('Trudności w funkcjonowaniu i ich zakres, w tym trudności w realizacji programu nauczania', op.causes);
+      {
+        const prog = D.PROGRAM_AREA.areas.map((id) => library.find((c) => c.id === id)).filter(Boolean).map((c) => areaText(op, c)).filter(Boolean);
+        if (prog.length || String(op.causes || '').trim()) {
+          heading(D.PROGRAM_AREA.name);
+          prog.forEach(body);
+          if (String(op.causes || '').trim()) body(op.causes);
+        }
+      }
       environment('Bariery i ułatwienia w środowisku nauczania');
       bodySignals();
       textSection('Działania nauczycieli i specjalistów; formy, zakres i okres udzielanej pomocy psychologiczno-pedagogicznej oraz jej efekty', op.ppHelp);

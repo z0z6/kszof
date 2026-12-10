@@ -9,7 +9,7 @@ const state = {
   info: null, settings: null, hasApiKey: false, claudePath: null,
   view: 'opinions', list: [], library: [], recs: {}, people: [], search: '',
   op: null, edTab: 'dane', collapsed: {}, libCat: null, libTab: 'opisy', settingsTab: 'general',
-  accounts: {}, acc: {}, local: { status: null, pulling: null, installing: false, log: '' }, aiView: null, aiAdvanced: false
+  accounts: {}, acc: {}, local: { status: null, pulling: null, installing: false, log: '', gguf: null, importing: false }, aiView: null, aiAdvanced: false
 };
 
 // ───────────────────────── narzędzia ─────────────────────────
@@ -24,7 +24,15 @@ function aiReady() {
   const ai = state.settings.ai;
   if (ai.provider === 'none') return false;
   if (ai.provider === 'api') return state.hasApiKey;
-  if (ai.provider === 'local') { const L = state.local.status; return !!(ai.local.model && (!L || (L.running && L.models.some((m) => m.name === ai.local.model)))); }
+  if (ai.provider === 'local') {
+    const engine = ai.local.engine === 'lmstudio' || (ai.local.engine !== 'ollama' && ai.local.lmsModel) ? 'lmstudio' : 'ollama';
+    const model = engine === 'lmstudio' ? ai.local.lmsModel : ai.local.model;
+    const L = state.local.status;
+    if (!model) return false;
+    if (!L || !L.ollama) return true;
+    const E = engine === 'lmstudio' ? L.lms : L.ollama;
+    return (engine === 'lmstudio' ? E.cli || E.running : E.running) && E.models.some((m) => m.name === model);
+  }
   const st = state.accounts[ai.provider];
   if (st && st.loggedIn && ai.provider === 'claude-code' && st.tier !== 'paid') return false;
   return st ? !!st.loggedIn : !!(ai.connected || {})[ai.provider];
@@ -51,6 +59,13 @@ function debounce(fn, ms) {
 }
 const keepScroll = (fn) => { const c = document.getElementById('content'); const y = c.scrollTop; fn(); c.scrollTop = y; };
 const rerenderKeep = () => keepScroll(render);
+// Kolory wyłącznie w interfejsie (dokument DOCX/PDF powstaje z osobnego modelu i jest czarno-biały)
+const AREA_COLOR = { a1: '#0a84ff', a2: '#5e5ce6', a3: '#ff9f0a', a4: '#a2845e', a5: '#34c759', a6: '#d4a300', a7: '#ff375f', a8: '#bf5af2', a9: '#00b3a8' };
+const areaColor = (id) => AREA_COLOR[id] || '#8e8e93';
+const LEVEL_COLOR = { 4: 'var(--green)', 3: 'var(--teal)', 2: 'var(--orange)', 1: 'var(--red)', 0: 'var(--purple)' };
+const levelColor = (l) => (l == null ? 'var(--text-3)' : LEVEL_COLOR[l]);
+const DIAG_COLOR = { orzeczenie: '#5e5ce6', dodatkowe: '#ff9f0a', funkcjonalne: '#00b3a8' };
+const areaNo = (id, no) => h('span', { class: 'area-no', style: { '--c': areaColor(id) } }, String(no != null ? no : (D.AREAS.find((a) => a.id === id) || {}).no || '•'));
 const qColor = (q) => (q == null ? 'var(--text-3)' : ['var(--green)', 'var(--teal)', 'var(--orange)', 'var(--red)', 'var(--purple)'][q]);
 
 // ───────────────────────── start ─────────────────────────
@@ -72,6 +87,9 @@ async function init() {
   if (tb) tb.addEventListener('dblclick', (e) => { if (!e.target.closest('.traffic')) api.windowControl('maximize'); });
   window.addEventListener('blur', () => document.body.classList.add('window-blur'));
   window.addEventListener('focus', () => document.body.classList.remove('window-blur'));
+  // upuszczenie pliku poza strefą importu nie może przełączyć okna na podgląd pliku
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => e.preventDefault());
   document.getElementById('content').addEventListener('scroll', (e) => e.target.classList.toggle('scrolled', e.target.scrollTop > 4));
 
   if (!isAndroid()) { bindAiEvents(); refreshAccounts(); if (state.settings.ai.provider === 'local') refreshLocal(); }
@@ -103,7 +121,7 @@ function renderSidebar() {
   const dot = ai.provider === 'none' ? 'off' : ok ? '' : checking ? 'busy' : 'off';
   const t1 = ai.provider === 'none' ? 'Bez AI' : ok ? `Agent AI: ${aiName()}` : checking ? 'Sprawdzam połączenie…' : `${aiName()} – niepołączone`;
   const t2 = ai.provider === 'none' ? 'Kwestionariusz i bank opisów'
-    : ai.provider === 'local' ? (ai.local.model || 'Wybierz model').replace(/^SpeakLeash\//, '')
+    : ai.provider === 'local' ? String((ai.local.engine === 'lmstudio' || (ai.local.engine !== 'ollama' && ai.local.lmsModel) ? ai.local.lmsModel : ai.local.model) || 'Wybierz model').split('/').pop()
       : ai.provider === 'api' ? 'Rozliczany za zużycie'
         : acc && acc.loggedIn ? (acc.tier === 'paid' ? `Plan płatny${acc.planName && acc.planName !== 'darmowy' ? ' · ' + acc.planName : ''}` : 'Plan darmowy – tryb próbny') : 'Opcjonalnie – agent AI';
   const active = (v) => state.view === v || (v === 'opinions' && state.view === 'editor');
@@ -306,7 +324,7 @@ function tabDane() {
 
   const srcCard = h('div', { class: 'card card-pad ed-card' },
     h('div', { class: 'card-title' }, iconEl('list', 16), 'Źródła informacji', h('div', { class: 'spacer' }), h('span', { class: 'muted small' }, '§ 8 rozp. MEN z 2.03.2026: rodzice, nauczyciele, specjaliści, uczeń, dokumentacja')),
-    h('div', { class: 'checks col' }, D.SOURCES.map((s) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: (op.sources || []).includes(s.id), onchange: (e) => { op.sources = (op.sources || []).filter((x) => x !== s.id); if (e.target.checked) op.sources.push(s.id); touch(); } }), s.text))),
+    h('div', { class: 'checks col' }, D.SOURCES.map((s) => h('label', { class: 'check box' + ((op.sources || []).includes(s.id) ? ' on' : '') }, h('input', { type: 'checkbox', checked: (op.sources || []).includes(s.id), onchange: (e) => { op.sources = (op.sources || []).filter((x) => x !== s.id); if (e.target.checked) op.sources.push(s.id); e.target.parentElement.classList.toggle('on', e.target.checked); touch(); } }), s.text))),
     field('Uzupełnienie (np. daty obserwacji, rozmów)', textOf(op, 'basisExtra', 1)));
 
   const teamCard = h('div', { class: 'card card-pad ed-card' },
@@ -322,11 +340,11 @@ function diagnosisCard(op) {
   const Dg = op.diagnosis;
   const block = (kind) => {
     const def = G.DIAGNOSTICS[kind];
-    const wrap = h('div', { class: 'sub diag' });
+    const wrap = h('div', { class: 'sub diag', style: { '--c': DIAG_COLOR[kind] } });
     const otherKey = kind + 'Other';
     const draw = () => {
       const sel = Dg[kind] || [];
-      wrap.replaceChildren(h('div', { class: 'sub-head' }, h('div', { class: 'sub-name' }, def.title),
+      wrap.replaceChildren(h('div', { class: 'sub-head' }, h('div', { class: 'sub-name diag-kind' }, h('span', { class: 'diag-dot' }), def.title, sel.length ? h('span', { class: 'diag-count' }, String(sel.length)) : null),
         h('div', { class: 'diag-groups' }, def.groups.map((grp) => h('div', { class: 'diag-group' },
           grp.title ? h('span', { class: 'diag-title' }, grp.title + ':') : null,
           grp.items.map((it) => h('button', { class: 'pick' + (sel.includes(it.id) ? ' on' : ''), type: 'button', onclick: () => { Dg[kind] = G.toggle(kind, Dg[kind], it.id); draw(); touch(); } }, it.label)))),
@@ -348,7 +366,7 @@ function profileCard(op) {
   const prof = S.areaProfile(op.version, op.answers);
   const ov = S.overall(prof);
   const bars = prof.map((a) => h('div', { class: 'pbar', title: a.mean == null ? 'brak ocen' : `${a.name}: średnia ${num(a.mean)} – ${a.qualifierLabel}` },
-    h('div', { class: 'pbar-name' }, `${a.no}. ${a.name}`),
+    h('div', { class: 'pbar-name' }, areaNo(a.id, a.no), ' ', a.name),
     h('div', { class: 'pbar-track' }, h('div', { class: 'pbar-fill', style: { width: (a.percent || 0) + '%', background: qColor(a.qualifier) } })),
     h('div', { class: 'pbar-val' }, a.mean == null ? '—' : `${num(a.mean)} · ${a.percent}%`)));
   return h('div', { class: 'card card-pad ed-card', id: 'profile-card' },
@@ -372,7 +390,7 @@ function tabKwest() {
     return wrap;
   };
   const areaCard = (a) => {
-    const card = h('div', { class: 'card ed-card cat' + (state.collapsed['q' + a.id] ? ' collapsed' : '') });
+    const card = h('div', { class: 'card ed-card cat area' + (state.collapsed['q' + a.id] ? ' collapsed' : ''), style: { '--c': areaColor(a.id) } });
     const badge = h('span', { class: 'chip' });
     const upd = () => {
       const p = S.areaProfile(op.version, A).find((x) => x.id === a.id);
@@ -385,14 +403,18 @@ function tabKwest() {
       const noteWrap = h('div', { class: 'q-note' });
       const drawNote = (open) => noteWrap.replaceChildren(...(open ? [h('input', { class: 'input full', placeholder: 'Uwagi, przykłady zachowań, skuteczne wsparcie…', value: (op.itemNotes || {})[x.id] || '', oninput: (e) => { op.itemNotes = op.itemNotes || {}; op.itemNotes[x.id] = e.target.value; touch(); } })] : []));
       drawNote(noteOpen);
-      return h('div', { class: 'q-row' },
+      const rowEl = h('div', { class: 'q-row' });
+      const tint = () => { const v = A[x.id]; rowEl.classList.toggle('answered', v !== undefined); rowEl.style.setProperty('--lv', typeof v === 'number' ? levelColor(v) : 'var(--text-3)'); };
+      tint();
+      rowEl.append(
         h('div', { class: 'q-text' }, h('span', { class: 'q-no' }, `${a.no}.${i + 1}`), h('span', null, x.text), h('span', { class: 'q-icf' }, x.icf),
           h('button', { class: 'icon-btn sm', title: 'Dodaj uwagę do pozycji', onclick: () => { drawNote(true); const inp = noteWrap.querySelector('input'); if (inp) inp.focus(); }, html: icon('pen', 12) })),
-        scaleBtns(x, () => { upd(); refreshProfile(); touch(); }),
+        scaleBtns(x, () => { tint(); upd(); refreshProfile(); touch(); }),
         noteWrap);
+      return rowEl;
     });
     card.append(h('div', { class: 'cat-head', onclick: () => { state.collapsed['q' + a.id] = !state.collapsed['q' + a.id]; card.classList.toggle('collapsed'); } },
-      h('span', { class: 'cat-chev', html: icon('chevronR', 14) }), h('h3', null, `${a.no}. ${a.name}`), h('span', { class: 'muted small' }, a.icf), badge, h('div', { class: 'spacer' }),
+      h('span', { class: 'cat-chev', html: icon('chevronR', 14) }), areaNo(a.id, a.no), h('h3', null, a.name), badge, h('div', { class: 'spacer' }),
       h('span', { class: 'muted small' }, a.law)),
     h('div', { class: 'cat-body' }, rows));
     upd();
@@ -477,7 +499,17 @@ function tabOpisy() {
       h('button', { class: 'btn', disabled: !comp.filled || null, title: 'Zastępuje także opisy edytowane ręcznie', onclick: () => sheet({ title: 'Dobrać wszystkie opisy od nowa?', body: h('p', null, 'Opisy we wszystkich podobszarach zostaną zastąpione opisami odpowiadającymi wynikom kwestionariusza – także te poprawione ręcznie. Teksty zredagowane przez AI zostaną usunięte.'), actions: [{ label: 'Anuluj' }, { label: 'Dobierz od nowa', kind: 'danger', onClick: () => autoPickAll(true) }] }) }, 'Od nowa'),
       h('div', { class: 'spacer' }),
       aiOn() ? h('button', { class: 'btn ai', onclick: (e) => composeWithAgent(e.currentTarget) }, iconEl('sparkles', 14), 'Agent AI: zbuduj ocenę') : null),
+    rulesCard(),
     state.library.map((c) => categoryCard(c, prof.find((p) => p.id === c.id))));
+}
+
+function rulesCard() {
+  const open = !!state.collapsed.rules;
+  const card = h('div', { class: 'card ed-card cat rules' + (open ? '' : ' collapsed') },
+    h('div', { class: 'cat-head', onclick: () => { state.collapsed.rules = !state.collapsed.rules; card.classList.toggle('collapsed'); } },
+      h('span', { class: 'cat-chev', html: icon('chevronR', 14) }), iconEl('info', 15), h('h3', null, 'Zasady pisania opisu funkcjonowania'), h('span', { class: 'muted small' }, 'wg wskazówek kuratoriów i poradni do § 7 rozp. MEN z 2.03.2026')),
+    h('div', { class: 'cat-body' }, h('ul', { class: 'rules-list' }, D.WRITING_RULES.map((r) => h('li', null, r)))));
+  return card;
 }
 
 function autoPickAll(force) {
@@ -496,7 +528,7 @@ function suggestedLevel(op, s) {
 function categoryCard(c, prof) {
   const op = state.op;
   const sec = section(op, c.id);
-  const card = h('div', { class: 'card ed-card cat' });
+  const card = h('div', { class: 'card ed-card cat area', style: { '--c': areaColor(c.id) } });
   const count = () => c.subs.filter((s) => sec.items[s.id] && String(sec.items[s.id].text || '').trim()).length;
   const badge = h('span', { class: 'chip' });
   const polishBtn = h('button', { class: 'btn sm ai', onclick: (e) => { e.stopPropagation(); polish(c, e.currentTarget); } }, iconEl('wand', 13), 'Wygładź z AI');
@@ -510,7 +542,7 @@ function categoryCard(c, prof) {
   const invalidateComposed = () => { if (sec.composed && sec.composedBy !== 'manual') { sec.composed = ''; drawComposed(); } };
   const bodyEl = h('div', { class: 'cat-body' });
   const head = h('div', { class: 'cat-head', onclick: () => { state.collapsed[c.id] = !state.collapsed[c.id]; card.classList.toggle('collapsed', !!state.collapsed[c.id]); } },
-    h('span', { class: 'cat-chev', html: icon('chevronR', 14) }), h('h3', null, c.name), c.subs.length ? badge : null,
+    h('span', { class: 'cat-chev', html: icon('chevronR', 14) }), areaNo(c.id), h('h3', null, c.name), c.subs.length ? badge : null,
     prof && prof.mean != null ? h('span', { class: 'chip', style: { background: qColor(prof.qualifier), color: '#fff' }, title: 'Wynik obszaru w kwestionariuszu' }, `${num(prof.mean)} · ${prof.qualifierLabel}`) : null,
     h('div', { class: 'spacer' }), polishBtn);
 
@@ -520,7 +552,7 @@ function categoryCard(c, prof) {
     const draw = () => {
       const it = sec.items[s.id];
       const chips = s.variants.filter((v) => String(v.text || '').trim()).map((v) => h('button', {
-        class: 'pick' + (it && it.variantId === v.id ? ' on' : '') + (lvl != null && v.level === lvl ? ' suggest' : ''), type: 'button', title: v.text,
+        class: 'pick lvl' + (it && it.variantId === v.id ? ' on' : '') + (lvl != null && v.level === lvl ? ' suggest' : ''), type: 'button', title: (lvl != null && v.level === lvl ? 'Podpowiedź z kwestionariusza\n\n' : '') + v.text, style: { '--c': levelColor(v.level) },
         onclick: () => {
           if (it && it.variantId === v.id) delete sec.items[s.id];
           else sec.items[s.id] = { variantId: v.id, text: O.personalize(v.text, op.person), auto: true };
@@ -535,7 +567,9 @@ function categoryCard(c, prof) {
       } }, iconEl('plus', 11), 'własny');
       const ta = it ? autoGrow(h('textarea', { class: 'input', rows: 2, placeholder: 'Własny opis…', value: it.text || '', oninput: (e) => { it.text = e.target.value; it.auto = false; refreshHead(); touch(); }, onchange: invalidateComposed })) : null;
       wrap.classList.toggle('filled', !!it);
-      wrap.replaceChildren(...[h('div', { class: 'sub-head' }, h('div', { class: 'sub-name' }, s.name, lvl != null ? h('div', { class: 'muted small' }, 'z kwestionariusza: ' + (KS.bank.LEVEL_LABELS[lvl] || lvl)) : null), h('div', { class: 'picks' }, chips, own)), ta].filter(Boolean));
+      const chosen = it && it.variantId ? s.variants.find((v) => v.id === it.variantId) : null;
+      wrap.style.setProperty('--sel', chosen ? levelColor(chosen.level) : it ? 'var(--accent)' : 'transparent');
+      wrap.replaceChildren(...[h('div', { class: 'sub-head' }, h('div', { class: 'sub-name' }, s.name, lvl != null ? h('div', { class: 'hint-lvl', style: { '--c': levelColor(lvl) } }, 'kwestionariusz: ' + (KS.bank.LEVEL_LABELS[lvl] || lvl)) : null), h('div', { class: 'picks' }, chips, own)), ta].filter(Boolean));
     };
     draw();
     return wrap;
@@ -649,7 +683,7 @@ function needAi() {
   sheet({
     title: state.settings.ai.provider === 'local' ? 'Lokalny model nie jest gotowy' : 'Połącz aplikację z AI',
     body: h('p', null, state.settings.ai.provider === 'local'
-      ? 'Uruchom program Ollama i wybierz pobrany model w Ustawieniach → AI → Lokalny model.'
+      ? 'Wybierz model w Ustawieniach → AI → Lokalny model – z listy modeli LM Studio lub Ollama albo przeciągając pobrany plik .gguf.'
       : 'Agent AI wymaga połączenia z kontem AI – na start wystarczy darmowe konto ChatGPT lub Google – albo modelu lokalnego. To opcjonalne: ocenę złożysz też z kwestionariusza i banku opisów.'),
     actions: [{ label: 'Nie teraz' }, { label: 'Przejdź do ustawień', kind: 'primary', onClick: () => { state.settingsTab = 'ai'; go('settings'); } }]
   });
@@ -802,6 +836,8 @@ function viewForms() {
         h('b', null, `${D.META.name} – ${D.META.edition}, ${D.META.stateOfLaw} `),
         'Narzędzie kryterialne do obserwacji funkcjonalnej w obszarach aktywności i uczestniczenia ICF, zgodnie z § 7 ust. 7 rozporządzenia MEN z 2 marca 2026 r. (Dz.U. 2026 poz. 428). Wynik obszaru to średnia z ocenionych pozycji (0–4), przeliczana na kwalifikator trudności ICF. Nie ma norm i nie zastępuje standaryzowanego KSzOF (Gajdzica i in., 2024) – jego wyniki wpisujesz w części E oceny.')),
       h('div', { class: 'forms-grid' }, versions),
+      group('Obszary w opinii dla poradni (§ 7 ust. 7 rozp. MEN z 2.03.2026)', [...D.OFFICIAL_AREAS, D.PROGRAM_AREA].map((oa) => row(h('span', null, oa.id === 'prog' ? '' : h('b', null, oa.id + ') '), oa.name), h('span', { class: 'area-nos' }, oa.areas.map((id) => areaNo(id))), { stack: false })), 'Kwestionariusz ma 9 obszarów (jak Szkolna Ocena Funkcjonalna IBE). W opinii dla poradni aplikacja układa je w 7 obszarów z rozporządzenia; edukacja szkolna trafia do części o trudnościach w realizacji programu nauczania.'),
+      group('Zasady pisania opisu', D.WRITING_RULES.map((r) => row(h('span', { class: 'small' }, r), h('span'), { stack: true }))),
       group('Skala poziomu samodzielności', D.SCALE.map((s) => row(`${s.value} – ${s.label}`, h('span', { class: 'muted small' }, `${s.long} · kwalifikator ICF ${s.qualifier}`))), 'N – nie obserwowano / nie dotyczy: pozycja nie wlicza się do wyniku.'),
       group('Poziomy wsparcia', D.SUPPORT.map((s) => row(s.label, h('span', { class: 'muted small' }, s.text), { stack: true }))),
       group('Podstawy prawne i merytoryczne', D.LAW.map((l) => row(h('span', { class: 'small' }, l), h('span'), { stack: true })))));
@@ -840,10 +876,11 @@ function libDescriptions() {
   const cat = lib.find((c) => c.id === state.libCat);
   const changed = () => saveLibrarySoon();
   const redraw = () => rerenderKeep();
-  const levels = [{ value: '', label: 'poziom —' }, ...[4, 3, 2, 1, 0].map((l) => ({ value: String(l), label: `${l} – ${KS.bank.LEVEL_LABELS[l]}` }))];
+  const levelPills = (v, onChange) => h('div', { class: 'lvl-pills', title: 'Poziom samodzielności, przy którym opis jest podpowiadany z kwestionariusza' },
+    [4, 3, 2, 1, 0, null].map((l) => h('button', { type: 'button', class: 'lvl-pill' + ((v.level == null ? null : v.level) === l ? ' on' : ''), style: { '--c': levelColor(l) }, title: l == null ? 'bez poziomu (opis nie jest podpowiadany)' : `${l} – ${KS.bank.LEVEL_LABELS[l]}`, onclick: () => { v.level = l; onChange(); } }, l == null ? '–' : String(l))));
   const side = h('div', { class: 'lib-side card' },
-    lib.map((c) => h('div', { class: 'lib-cat' + (c.id === state.libCat ? ' active' : ''), onclick: () => { state.libCat = c.id; redraw(); } },
-      h('span', { class: 'lib-cat-name' }, c.name || 'Bez nazwy'), h('span', { class: 'muted small' }, c.subs.length))),
+    lib.map((c) => h('div', { class: 'lib-cat' + (c.id === state.libCat ? ' active' : ''), style: { '--c': areaColor(c.id) }, onclick: () => { state.libCat = c.id; redraw(); } },
+      areaNo(c.id), h('span', { class: 'lib-cat-name' }, c.name || 'Bez nazwy'), h('span', { class: 'muted small' }, c.subs.length))),
     h('button', { class: 'btn plain sm', style: { margin: '6px' }, onclick: () => { const c = { id: 'k-' + newId(), name: 'Nowa kategoria', subs: [] }; lib.push(c); state.libCat = c.id; changed(); redraw(); } }, iconEl('plus', 12), 'Dodaj kategorię'));
 
   let main;
@@ -859,15 +896,15 @@ function libDescriptions() {
         h('button', { class: 'icon-btn', title: 'Wyżej', disabled: si === 0 || null, onclick: () => { if (move(cat.subs, si, -1)) { changed(); redraw(); } }, html: icon('arrowUp', 14) }),
         h('button', { class: 'icon-btn', title: 'Niżej', disabled: si === cat.subs.length - 1 || null, onclick: () => { if (move(cat.subs, si, 1)) { changed(); redraw(); } }, html: icon('arrowDown', 14) }),
         h('button', { class: 'icon-btn', title: 'Usuń podobszar', onclick: () => sheet({ title: 'Usunąć podobszar?', body: h('p', null, `Podobszar „${s.name}” i jego opisy zostaną usunięte z banku.`), actions: [{ label: 'Anuluj' }, { label: 'Usuń', kind: 'danger', onClick: () => { cat.subs.splice(si, 1); changed(); redraw(); } }] }), html: icon('trash', 14) })),
-      s.variants.map((v, vi) => h('div', { class: 'lib-var' },
+      s.variants.map((v, vi) => h('div', { class: 'lib-var', style: { '--c': levelColor(v.level) } },
         h('div', { class: 'lib-var-meta' },
           h('input', { class: 'input label', value: v.label, placeholder: 'etykieta', oninput: (e) => { v.label = e.target.value; changed(); } }),
-          select(levels, v.level == null ? '' : String(v.level), (val) => { v.level = val === '' ? null : Number(val); changed(); }, { title: 'Poziom samodzielności, przy którym opis jest podpowiadany z kwestionariusza' })),
+          levelPills(v, () => { changed(); redraw(); })),
         autoGrow(h('textarea', { class: 'input', rows: 2, placeholder: 'Treść opisu. {osoba} = uczeń (mianownik), [męska|żeńska] = forma zależna od płci', value: v.text, oninput: (e) => { v.text = e.target.value; changed(); } })),
         h('button', { class: 'icon-btn', title: 'Usuń opis', onclick: () => { s.variants.splice(vi, 1); changed(); redraw(); }, html: icon('x', 13) }))),
       h('button', { class: 'btn plain sm', onclick: () => { s.variants.push({ id: 'w-' + newId(), label: '', level: null, text: '' }); changed(); redraw(); } }, iconEl('plus', 12), 'Dodaj opis'));
-    main = h('div', { class: 'lib-main' },
-      h('div', { class: 'lib-cat-head' },
+    main = h('div', { class: 'lib-main area-main', style: { '--c': areaColor(cat.id) } },
+      h('div', { class: 'lib-cat-head' }, areaNo(cat.id),
         h('input', { class: 'input cat-name', value: cat.name, oninput: (e) => { cat.name = e.target.value; changed(); const el = side.querySelector('.lib-cat.active .lib-cat-name'); if (el) el.textContent = cat.name || 'Bez nazwy'; } }),
         h('button', { class: 'icon-btn', title: 'Wyżej', disabled: ci === 0 || null, onclick: () => { if (move(lib, ci, -1)) { changed(); redraw(); } }, html: icon('arrowUp', 15) }),
         h('button', { class: 'icon-btn', title: 'Niżej', disabled: ci === lib.length - 1 || null, onclick: () => { if (move(lib, ci, 1)) { changed(); redraw(); } }, html: icon('arrowDown', 15) }),
@@ -928,7 +965,8 @@ function settingsTemplate() {
     group('Treść', [
       row('Domyślny rodzaj dokumentu', select(O.DOC_TYPES.map((d) => ({ value: d.id, label: d.label })), T.defaultDocType || 'ocena', (v) => save({ defaultDocType: v }))),
       row('Domyślny sposób nazywania ucznia', select(refStyles, T.defaultRefStyle, (v) => save({ defaultRefStyle: v }))),
-      row('Numerowanie nagłówków', toggle(T.numberSections !== false, (v) => save({ numberSections: v }, true)))
+      row('Numerowanie nagłówków', toggle(T.numberSections !== false, (v) => save({ numberSections: v }, true))),
+      row('Kody ICF (d1…d9) w nagłówkach i tabeli profilu', toggle(!!T.icfCodes, (v) => save({ icfCodes: v }, true)), { hint: 'Domyślnie wyłączone – poradnie i kuratoria zalecają opis zrozumiały dla rodziców, bez kodów.' })
     ]),
     group('Wygląd dokumentu', [
       row('Czcionka', select(['Times New Roman', 'Cambria', 'Calibri', 'Arial'].map((f) => ({ value: f, label: f })), T.font, (v) => save({ font: v }))),

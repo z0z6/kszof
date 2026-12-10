@@ -194,6 +194,129 @@ test('dostawcy AI: łańcuch kont i klasyfikacja błędów (z Skryby)', () => {
   assert.strictEqual(classify({ id: 'gemini', name: 'Gemini' }, 'Individual quota reached').code, 'AI_LIMIT');
 });
 
+
+// ── 1.1 ──
+function writeGguf(file, kv, tokens = 3000) {
+  const parts = [];
+  const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+  const str = (t) => { const b = Buffer.from(t, 'utf8'); return Buffer.concat([u64(b.length), b]); };
+  const entries = Object.entries(kv);
+  parts.push(Buffer.from('GGUF', 'latin1'), u32(3), u64(0), u64(entries.length + 1));
+  for (const [k, v] of entries) {
+    parts.push(str(k));
+    if (typeof v === 'string') parts.push(u32(8), str(v));
+    else parts.push(u32(4), u32(v));
+  }
+  parts.push(str('tokenizer.ggml.tokens'), u32(9), u32(8), u64(tokens));
+  for (let i = 0; i < tokens; i++) parts.push(str('tok' + i));
+  parts.push(Buffer.alloc(1024));
+  fs.writeFileSync(file, Buffer.concat(parts));
+}
+
+test('GGUF: rozpoznanie Gemma 4 MoE i Bieliku, Modelfile, odrzucenie mmproj', () => {
+  const G = require('../src/main/ai/gguf.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kszof-gguf-'));
+  const g4 = path.join(dir, 'gemma-4-26B-A4B-it-Q4_K_M.gguf');
+  writeGguf(g4, { 'general.architecture': 'gemma4', 'general.name': 'Gemma 4 26B A4B It', 'general.size_label': '26B-A4B', 'general.file_type': 15, 'gemma4.expert_count': 128, 'gemma4.expert_used_count': 8, 'gemma4.context_length': 262144, 'tokenizer.chat_template': '{{ bos_token }}…' }, 20000);
+  const a = G.inspect(g4);
+  assert.strictEqual(a.family, 'gemma4'); assert.ok(a.moe); assert.strictEqual(a.quant, 'Q4_K_M'); assert.strictEqual(a.params.ctx, 16384); assert.strictEqual(a.params.think, false);
+  assert.ok(/^kszof-gemma4-26b-a4b-q4km$/.test(a.slug), a.slug);
+  const bl = path.join(dir, 'Bielik-11B-v3.1-Instruct.Q4_K_M.gguf');
+  writeGguf(bl, { 'general.architecture': 'llama', 'general.name': 'Bielik 11B v3.1 Instruct', 'general.file_type': 15, 'llama.context_length': 32768 });
+  const b = G.inspect(bl);
+  assert.strictEqual(b.family, 'bielik'); assert.strictEqual(b.params.temperature, 0.1);
+  const mf = G.modelfile(b);
+  assert.ok(mf.includes('FROM "') && mf.includes('PARAMETER stop "<|im_end|>"') && mf.includes('num_ctx 16384'));
+  const mm = path.join(dir, 'mmproj-gemma-4.gguf');
+  writeGguf(mm, { 'general.architecture': 'clip', 'general.name': 'mmproj' });
+  assert.throws(() => G.inspect(mm), /projektora/);
+  const bad = path.join(dir, 'zly.gguf'); fs.writeFileSync(bad, 'nie model');
+  assert.throws(() => G.inspect(bad));
+  assert.strictEqual(G.paramsForName('gemma4:26b').family, 'gemma4');
+  assert.strictEqual(G.paramsForName('SpeakLeash/bielik-11b-v3.1-instruct:Q4_K_M').family, 'bielik');
+});
+
+test('LM Studio: model lokalny przez atrapę lms i serwer OpenAI (ładowanie z kontekstem, czat)', async () => {
+  const http = require('http');
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      seen.push(req.method + ' ' + req.url + ' ' + body);
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'google/gemma-4-26b-a4b' }] }));
+      if (req.url === '/v1/chat/completions') return res.end(JSON.stringify({ choices: [{ message: { content: '```json\n{"ok":true}\n```' } }] }));
+      res.statusCode = 404; res.end('{}');
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'kszof-lms-'));
+  const logf = path.join(bin, 'calls.txt');
+  fs.writeFileSync(path.join(bin, 'lms'), `#!/bin/bash\necho "$@" >> "${logf}"\ncase "$1" in\n ls) echo '[{"type":"llm","modelKey":"google/gemma-4-26b-a4b","displayName":"Gemma 4 26B A4B","path":"lmstudio-community/gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-Q4_K_M.gguf","sizeBytes":17000000000}]';;\n ps) echo '[]';;\n load) exit 0;;\n server) exit 0;;\nesac\n`, { mode: 0o755 });
+  const { LocalProvider } = require('../src/main/ai/providers.js');
+  const settings = { ai: { provider: 'local', paths: { lms: path.join(bin, 'lms') }, local: { engine: 'lmstudio', lmsModel: 'google/gemma-4-26b-a4b', lmsUrl: `http://127.0.0.1:${port}`, ctx: 16384 } } };
+  const p = new LocalProvider(settings);
+  const r = await p.run({ system: 's', prompt: 'p' });
+  srv.close();
+  assert.ok(r.text.includes('"ok"'));
+  const calls = fs.readFileSync(logf, 'utf8');
+  assert.ok(/load google\/gemma-4-26b-a4b --context-length 16384 --identifier kszof-sosw --yes/.test(calls), calls);
+  const chat = JSON.parse(seen.find((x) => x.startsWith('POST /v1/chat/completions')).split(' ').slice(2).join(' '));
+  assert.strictEqual(chat.model, 'kszof-sosw'); assert.strictEqual(chat.temperature, 0.5);
+  const st = await require('../src/main/ai/lmstudio.js').status(`http://127.0.0.1:${port + 1}`, path.join(bin, 'lms'));
+  assert.ok(st.cli && st.models[0].name === 'google/gemma-4-26b-a4b' && st.models[0].size === 17000000000);
+});
+
+test('Ollama: parametry rodziny modelu (Gemma 4 bez myślenia, kontekst 16K)', async () => {
+  const http = require('http');
+  let got = null;
+  const srv = http.createServer((req, res) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { if (req.url === '/api/chat') got = JSON.parse(b); res.end(JSON.stringify({ message: { content: '{"ok":true}' } })); }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const { LocalProvider } = require('../src/main/ai/providers.js');
+  const p = new LocalProvider({ ai: { local: { engine: 'ollama', model: 'gemma4:26b', url: `http://127.0.0.1:${srv.address().port}`, ctx: 16384 } } });
+  await p.run({ system: 's', prompt: 'p' });
+  srv.close();
+  assert.strictEqual(got.think, false); assert.strictEqual(got.options.num_ctx, 16384); assert.strictEqual(got.options.temperature, 0.5);
+});
+
+test('opinia dla poradni: 7 obszarów z § 7 ust. 7 i część o realizacji programu; bez kodów ICF', () => {
+  const op = sample('sp', 'opinia');
+  O.autoPick(op, B.LIBRARY);
+  const m = O.buildModel(op, B.LIBRARY, SETTINGS);
+  const subs = m.blocks.filter((b) => b.kind === 'subheading').map((b) => b.runs[0].text);
+  for (const oa of D.OFFICIAL_AREAS) assert.ok(subs.includes(`${oa.id}) ${oa.name}`), oa.id);
+  const heads = m.blocks.filter((b) => b.kind === 'heading').map((b) => b.runs[0].text);
+  assert.ok(heads.some((t) => t.includes('Zakres i rodzaj trudności w realizacji programu nauczania')));
+  const all = m.blocks.map((b) => (b.rows ? b.rows.flat().join(' ') : b.runs.map((r) => r.text).join(''))).join('\n');
+  assert.ok(!/\(d[1-9]\)/.test(all), 'kody ICF w dokumencie');
+  const withCodes = O.buildModel(op, B.LIBRARY, { ...SETTINGS, template: { ...SETTINGS.template, icfCodes: true } });
+  assert.ok(withCodes.blocks.some((b) => b.rows && b.rows.flat().join(' ').includes('(d1)')));
+});
+
+test('dokument bez kolorów interfejsu', () => {
+  const op = sample(); O.autoPick(op, B.LIBRARY);
+  const html = R.renderHtml(O.buildModel(op, B.LIBRARY, SETTINGS));
+  for (const c of ['#0a84ff', '#5e5ce6', '#ff375f', '#bf5af2', '#00b3a8', 'var(--', 'color-mix']) assert.ok(!html.includes(c), c);
+});
+
+test('aktualizacja banku: stare teksty domyślne → nowe, edytowane bez zmian', () => {
+  const U = require(path.join(LIB, 'bank-updates.js'));
+  const lib = JSON.parse(JSON.stringify(B.LIBRARY));
+  const v = lib[0].subs[0].variants.find((x) => x.level === 1);
+  v.text = 'Uwaga ma charakter głównie mimowolny. {osoba} skupia się na zadaniu przez krótką chwilę, wyłącznie przy bezpośrednim, indywidualnym kontakcie z dorosłym.';
+  const w = lib[0].subs[0].variants.find((x) => x.level === 0); w.text = 'Mój własny opis.';
+  lib[3].name = 'Motoryka i poruszanie się';
+  assert.strictEqual(U.upgradeLibrary(lib), 2);
+  assert.ok(!v.text.startsWith('Uwaga ma charakter')); assert.strictEqual(w.text, 'Mój własny opis.');
+  assert.strictEqual(lib[3].name, 'Motoryka, poruszanie się, w tym mobilność i aktywność manualna');
+  for (const c of B.LIBRARY) for (const s of c.subs) for (const x of s.variants) {
+    assert.ok(!/w pełni zależ|karmi\[|Uwaga ma charakter/.test(x.text), x.id);
+  }
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; console.log('  ✓', name); } catch (e) { failed++; console.log('  ✗', name, '\n    ', e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n     ') : e); }

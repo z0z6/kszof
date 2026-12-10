@@ -1,5 +1,5 @@
 'use strict';
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const call = async (channel, ...args) => {
   const r = await ipcRenderer.invoke(channel, ...args);
@@ -29,6 +29,14 @@ contextBridge.exposeInMainWorld('api', {
   localPull: (model) => call('local:pull', model),
   localCancelPull: () => call('local:cancelPull'),
   localBrowse: () => call('local:browse'),
+  localLmsStart: () => call('local:lmsStart'),
+  localLmsOpen: () => call('local:lmsOpen'),
+  localInspect: (file) => call('local:inspect', file || null),
+  localImport: (file, engine) => call('local:import', file, engine),
+  localUse: (engine, name) => call('local:use', engine, name),
+  localWarmup: () => call('local:warmup'),
+  // ścieżka pliku przeciągniętego do okna (Electron 32+: File.path nie istnieje)
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch (_) { return ''; } },
   getLibrary: () => call('library:get'),
   setLibrary: (lib) => call('library:set', lib),
   resetLibrary: () => call('library:reset'),

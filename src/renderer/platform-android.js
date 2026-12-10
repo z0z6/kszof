@@ -20,7 +20,7 @@
   const DEFAULT_SETTINGS = {
     profile: { name: '', title: 'wychowawca', institution: '', city: '' },
     ai: { provider: 'none', apiModel: 'claude-sonnet-5-5', connected: {}, local: { url: '', model: '' } },
-    template: { header: '', signature: '', footnote: '', defaultRefStyle: 'imie', defaultDocType: 'ocena', numberSections: true, font: 'Times New Roman', fontSize: 12, lineSpacing: 1.5, marginCm: 2.5, justify: true, firstLineIndent: true },
+    template: { header: '', signature: '', footnote: '', defaultRefStyle: 'imie', defaultDocType: 'ocena', numberSections: true, icfCodes: false, font: 'Times New Roman', fontSize: 12, lineSpacing: 1.5, marginCm: 2.5, justify: true, firstLineIndent: true },
     presets: [
       preset('sp', 'SP', 'Szkoła Podstawowa Specjalna', { version: 'sp' }),
       preset('spf', 'SP – NI umiarkowana/znaczna', 'Szkoła Podstawowa Specjalna – oddziały dla uczniów z niepełnosprawnością intelektualną w stopniu umiarkowanym lub znacznym', { version: 'spf' }),
@@ -49,6 +49,7 @@
       const raw = JSON.parse(r.data);
       data = { version: 1, settings: deepMerge(clone(DEFAULT_SETTINGS), raw.settings || {}), opinions: raw.opinions || [], people: raw.people || [], library: raw.library || null };
       if (!['none', 'api'].includes(data.settings.ai.provider)) data.settings.ai.provider = 'none';
+      if (KS.bankUpdates && Array.isArray(data.library) && KS.bankUpdates.upgradeLibrary(data.library)) save();
     } catch (_) {
       data = { version: 1, settings: clone(DEFAULT_SETTINGS), opinions: [], people: [], library: null };
     }
@@ -163,7 +164,7 @@
       if (pr) { op.presetId = pr.id; op.person.refStyle = pr.refStyle || op.person.refStyle; op.person.place = pr.place || ''; }
       return putOp(op);
     },
-    getOpinion: async (id) => { await load(); return clone(getOp(id)); },
+    getOpinion: async (id) => { await load(); return clone(O.refreshAuto(getOp(id), library())); },
     saveOpinion: async (op, refresh) => { await load(); O.normalize(op); if (refresh) O.refreshAuto(op, library()); return clone(putOp(clone(op))); },
     duplicateOpinion: async (id) => { await load(); const c = clone(getOp(id)); c.id = uuid(); c.createdAt = new Date().toISOString(); return putOp(c); },
     removeOpinion: async (id) => { await load(); data.opinions = data.opinions.filter((o) => o.id !== id); await save(); return true; },

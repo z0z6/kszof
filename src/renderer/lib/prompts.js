@@ -16,6 +16,8 @@ Zasady:
 - Zaczynasz od mocnych stron i tego, co uczeń potrafi; trudności opisujesz konkretnie, przez rodzaj i zakres potrzebnego wsparcia, bez ocen wartościujących (brak postępu nie jest oceniany negatywnie).
 - Nie dodajesz faktów, rozpoznań, wyników ani zaleceń, których nie ma w materiale. Nie zmieniasz poziomu funkcjonowania wynikającego z materiału.
 - Znaczniki «OSOBA», «IMIĘ» i «NAZWISKO» (także z numerem, np. «IMIĘ-2») przepisujesz dokładnie w tej postaci. «OSOBA» występuje wyłącznie w mianowniku jako podmiot zdania – nie odmieniaj go. Nie zaczynaj każdego zdania od «OSOBA» – stosuj podmiot domyślny.
+- Opisujesz obserwowalne zachowania w konkretnych sytuacjach szkolnych: w jakich warunkach uczeń radzi sobie lepiej, co pomaga (ułatwienia), co utrudnia (bariery), jakie wsparcie jest skuteczne. Unikasz opisów statycznych i skupionych wyłącznie na deficytach.
+- Nie wpisujesz kodów ICF ani skrótów technicznych; tekst ma być zrozumiały dla rodziców.
 - Zachowujesz rodzaj gramatyczny podany w zadaniu.`;
 
   const genderLabel = (person) => (person && person.gender === 'k' ? 'żeński (uczennica)' : 'męski (uczeń)');
@@ -52,7 +54,7 @@ Materiał od zespołu (JSON):
 ${JSON.stringify(M, null, 1)}
 
 Zadanie:
-1. Dla KAŻDEGO obszaru z materiału, w którym są dane (wybrane opisy, wynik kwestionariusza, uwagi), napisz spójny akapit (3–7 zdań). Oprzyj się na wybranych opisach i wynikach pozycji: zacznij od tego, co uczeń robi samodzielnie, potem opisz, w czym i jakiego wsparcia potrzebuje. Uwzględnij uwagi do pozycji i uzupełnienia. Obszary bez danych pomiń.
+1. Dla KAŻDEGO obszaru z materiału (klucz = id obszaru, np. "a1"), w którym są dane (wybrane opisy, wynik kwestionariusza, uwagi), napisz spójny akapit (3–7 zdań). Oprzyj się na wybranych opisach i wynikach pozycji: zacznij od tego, co uczeń robi samodzielnie, potem opisz, w czym i jakiego wsparcia potrzebuje. Uwzględnij uwagi do pozycji i uzupełnienia. Obszary bez danych pomiń.
 2. "mocneStrony": akapit o mocnych stronach, predyspozycjach, zainteresowaniach i uzdolnieniach (z materiału).
 3. "przyczyny": akapit o trudnościach i ich możliwych przyczynach wyłącznie w świetle materiału (kategorie diagnostyczne, funkcje ciała, bariery środowiskowe) – bez nowych rozpoznań.
 4. "potrzeby": akapit o indywidualnych potrzebach rozwojowych i edukacyjnych.

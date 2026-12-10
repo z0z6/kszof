@@ -24,6 +24,8 @@
       for (const s of D.SCALE) blocks.push({ kind: 'bullet', align: 'left', runs: [{ text: `${s.value} – ${s.label}: `, bold: true }, { text: s.long }] });
       blocks.push({ kind: 'bullet', align: 'left', runs: [{ text: 'N – ', bold: true }, { text: D.NA.label }] });
       p('Wynik obszaru to średnia z ocenionych pozycji (0–4). Średnią przelicza się na kwalifikator trudności ICF: 3,5–4 → 0 brak trudności; 2,5–3,49 → 1 lekkie; 1,5–2,49 → 2 umiarkowane; 0,5–1,49 → 3 znaczne; poniżej 0,5 → 4 całkowite. Narzędzie jest kryterialne i nie ma norm – wynik opisuje aktualne funkcjonowanie i wymaga interpretacji jakościowej przez zespół.', 'body', { align: 'both' });
+      blocks.push({ kind: 'subheading', align: 'left', runs: [{ text: 'Zasady formułowania opisu funkcjonowania', bold: true, italic: true }] });
+      for (const r of D.WRITING_RULES) blocks.push({ kind: 'bullet', align: 'both', runs: [{ text: r }] });
       blocks.push({ kind: 'note', align: 'left', runs: [{ text: `KSzOF-SOSW nie jest standaryzowanym Kwestionariuszem Szkolnej Oceny Funkcjonalnej (Gajdzica i in., 2024) dostępnym na wsparcie.gov.pl i nie zawiera jego pozycji. Wyniki tamtego narzędzia można wpisać w części E arkusza.`, italic: true }] });
     }
 

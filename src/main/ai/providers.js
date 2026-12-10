@@ -18,6 +18,8 @@ const os = require('os');
 const path = require('path');
 const { findBinary, run } = require('./cli-tools');
 const ollama = require('./ollama');
+const lmstudio = require('./lmstudio');
+const gguf = require('./gguf');
 
 const TIMEOUT = 8 * 60 * 1000;
 
@@ -127,7 +129,7 @@ function modelFor(ai, id, { test } = {}) {
   if (id === 'codex') return paidModels ? ai.codexModel || '' : '';
   if (id === 'gemini') return paidModels ? ai.geminiModel || '' : '';
   if (id === 'api') return ai.apiModel || 'claude-sonnet-5-5';
-  if (id === 'local') return (ai.local && ai.local.model) || '';
+  if (id === 'local') return localModel(ai);
   return '';
 }
 
@@ -279,20 +281,42 @@ class ClaudeCodeProvider extends CliProvider {
 }
 
 // ─────────── Lokalny model – Ollama na tym komputerze ───────────
+// Silnik modelu lokalnego: 'lmstudio' albo 'ollama' (ustawiany przy wyborze modelu; 'auto' = LM Studio, jeśli wybrano model z LM Studio)
+function localEngine(ai) {
+  const L = ai.local || {};
+  if (L.engine === 'lmstudio' || L.engine === 'ollama') return L.engine;
+  return L.lmsModel ? 'lmstudio' : 'ollama';
+}
+function localModel(ai) { const L = ai.local || {}; return localEngine(ai) === 'lmstudio' ? L.lmsModel || '' : L.model || ''; }
+
 class LocalProvider {
-  constructor(settings) { this.settings = settings; }
+  constructor(settings, { onLog } = {}) { this.settings = settings; this.onLog = onLog; }
   get id() { return 'local'; }
-  get label() { const m = modelFor(this.settings.ai, 'local'); return `Lokalny model${m ? ` (${m})` : ''}`; }
+  get engine() { return localEngine(this.settings.ai); }
+  get label() { const m = localModel(this.settings.ai); return `Lokalny model${m ? ` (${m.split('/').pop()})` : ''}`; }
   get isLocal() { return true; }
   get tier() { return 'free'; }
-  base() { return (this.settings.ai.local && this.settings.ai.local.url) || ollama.DEFAULT_URL; }
+  base() { const L = this.settings.ai.local || {}; return this.engine === 'lmstudio' ? L.lmsUrl || lmstudio.DEFAULT_URL : L.url || ollama.DEFAULT_URL; }
 
   async run({ system, prompt }) {
-    const model = modelFor(this.settings.ai, 'local');
-    if (!model) throw aiError('Nie wybrano modelu lokalnego. Otwórz Ustawienia → AI → Lokalny model i pobierz lub wybierz model.', 'AI_AUTH');
+    const model = localModel(this.settings.ai);
+    if (!model) throw aiError('Nie wybrano modelu lokalnego. Otwórz Ustawienia → AI → Lokalny model i wskaż model albo dodaj plik GGUF.', 'AI_AUTH');
+    const p = gguf.paramsForName(model);
+    const ctx = Number((this.settings.ai.local || {}).ctx) || p.ctx || 16384;
+    const full = `${prompt}\n\nOdpowiedz wyłącznie wynikiem w żądanym formacie JSON.`;
+    if (this.engine === 'lmstudio') {
+      const paths = this.settings.ai.paths || {};
+      try {
+        const id = await lmstudio.ensureLoaded(this.base(), paths.lms, model, ctx, this.onLog);
+        return { text: await lmstudio.chat(this.base(), { model: id, system, prompt: full, temperature: p.temperature, stop: p.stop, timeoutMs: TIMEOUT }) };
+      } catch (e) {
+        if (e.code === 'ECONNREFUSED') throw aiError('Serwer LM Studio nie działa. Otwórz Ustawienia → AI → Lokalny model i kliknij „Uruchom LM Studio”.', 'AI_AUTH');
+        throw aiError('LM Studio: ' + e.message);
+      }
+    }
     if (ollama.isCloudModel(model)) throw aiError('Wybrany model działa w chmurze Ollama, a nie na tym komputerze. Wybierz model lokalny.', 'AI_AUTH');
     try {
-      const text = await ollama.chat(this.base(), { model, system, prompt: `${prompt}\n\nOdpowiedz wyłącznie wynikiem w żądanym formacie JSON.`, timeoutMs: TIMEOUT });
+      const text = await ollama.chat(this.base(), { model, system, prompt: full, timeoutMs: TIMEOUT, temperature: p.temperature, ctx, think: p.think });
       return { text };
     } catch (e) {
       if (e.code === 'ECONNREFUSED' || e.code === 'ENOTFOUND') throw aiError('Program Ollama nie jest uruchomiony. Otwórz Ustawienia → AI → Lokalny model i kliknij „Uruchom”.', 'AI_AUTH');
@@ -302,10 +326,12 @@ class LocalProvider {
   }
 
   async test() {
-    const v = await ollama.version(this.base()).catch(() => null);
-    if (!v) throw aiError('Program Ollama nie odpowiada. Upewnij się, że jest zainstalowany i uruchomiony.');
+    if (this.engine === 'ollama') {
+      const v = await ollama.version(this.base()).catch(() => null);
+      if (!v) throw aiError('Program Ollama nie odpowiada. Upewnij się, że jest zainstalowany i uruchomiony.');
+    }
     const r = await this.run({ system: 'Jesteś testem połączenia.', prompt: 'Odpowiedz dokładnie tekstem: {"ok":true}' });
-    return `Lokalny model działa (Ollama ${v}, ${modelFor(this.settings.ai, 'local')}) – ${r.text.trim().slice(0, 40)}`;
+    return `Lokalny model działa (${this.engine === 'lmstudio' ? 'LM Studio' : 'Ollama'}, ${localModel(this.settings.ai)}) – ${r.text.trim().slice(0, 40)}`;
   }
 }
 
@@ -352,9 +378,9 @@ class ApiProvider {
   }
 }
 
-function createProvider(id, settings, getKey) {
+function createProvider(id, settings, getKey, opts) {
   if (id === 'api') return new ApiProvider(settings, getKey);
-  if (id === 'local') return new LocalProvider(settings);
+  if (id === 'local') return new LocalProvider(settings, opts);
   if (id === 'gemini') return new GeminiProvider(settings);
   if (id === 'claude-code') return new ClaudeCodeProvider(settings);
   if (id === 'codex') return new CodexProvider(settings);
@@ -397,7 +423,7 @@ const findClaude = (customPath) => findBinary(DEFS['claude-code'], customPath);
 module.exports = {
   DEFS, ACCOUNT_IDS, MODES, PLAN_NAMES,
   CodexProvider, GeminiProvider, ClaudeCodeProvider, LocalProvider, NoneProvider, ApiProvider,
-  createProvider, providerChain, effectiveTier, modelFor,
+  createProvider, providerChain, effectiveTier, modelFor, localEngine, localModel,
   codexPlanFromAuth, readCodexPlan, claudePlan, geminiPlanFromModels, parseAgyModels,
   parseAgyOutput, classify, stripAnsi, extractJson, findClaude
 };

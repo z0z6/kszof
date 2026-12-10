@@ -39,7 +39,15 @@ Wynik obszaru = średnia z ocenionych pozycji, przeliczana na kwalifikator trudn
 
 1. **Uczeń i orzeczenie** – dane ucznia (także z kartoteki: import z Vulcana XLSX/CSV/XML albo wklejona tabela), szkoła i wersja kwestionariusza, orzeczenie, **kategorie diagnostyczne** (rodzaj niepełnosprawności z orzeczenia, dodatkowe rozpoznania, kategorie funkcjonalne), źródła informacji, zespół.
 2. **Kwestionariusz** – pozycje wersji ucznia, profil funkcjonowania liczony na bieżąco, funkcje ciała, czynniki środowiskowe (bariery i ułatwienia), mocne strony, wyniki standaryzowanego KSzOF.
-3. **Opisy obszarów** – **bank gotowych opisów** (9 obszarów, 34 podobszary, 5 poziomów samodzielności) z personalizacją `{osoba}`, `[forma m|forma ż]`. „Dobierz z kwestionariusza” wybiera opisy odpowiadające wynikom.
+3. **Opisy obszarów** – **bank gotowych opisów** (9 obszarów, 34 podobszary, 5 poziomów samodzielności) z personalizacją `{osoba}`, `[forma m|forma ż]`. „Dobierz z kwestionariusza” wybiera opisy odpowiadające wynikom. Kolory w oknach wyboru (obszary, poziomy samodzielności, kategorie diagnostyczne) służą tylko nawigacji – dokument DOCX/PDF jest czarno-biały.
+
+### Bank opisów a materiały MEN, ORE i kuratoriów
+
+MEN, ORE, IBE ani kuratoria nie publikują urzędowego banku gotowych opisów. Przepisy i materiały określają:
+- **obszary** – opinia szkoły dla poradni opisuje 7 obszarów z § 7 ust. 7 pkt 1 lit. b rozp. MEN z 2.03.2026 (a–g) oraz zakres i rodzaj trudności w realizacji programu nauczania (pkt 2); kwestionariusz ma 9 obszarów jak Szkolna Ocena Funkcjonalna IBE, a w opinii aplikacja układa je w 7 obszarów z rozporządzenia;
+- **zasady języka** – opis codziennego funkcjonowania w naturalnych sytuacjach, mocne strony i trudności, bariery i ułatwienia, bez etykiet, bez opisów wyłącznie deficytowych, bez kodów ICF (`WRITING_RULES` w `kszof-data.js`).
+
+Opisy w banku są autorskimi propozycjami napisanymi według tych zasad (wersja 1.1: nazwy obszarów zgodne z rozporządzeniem, opisy poziomów 0–1 przeredagowane na język funkcjonalny). Przy aktualizacji aplikacja podmienia tylko opisy, których użytkownik nie zmieniał.
 4. **Wnioski i zalecenia** – potrzeby, przyczyny trudności, pomoc psychologiczno-pedagogiczna, efektywność IPET, poziom wsparcia, podsumowanie (z profilu albo z AI), zalecenia (z banku zaleceń albo z AI).
 
 **Agent AI** buduje z tego materiału spójną ocenę: opis każdego obszaru, mocne strony, przyczyny, potrzeby, podsumowanie i zalecenia. Każdy element można przyjąć lub odrzucić przed wstawieniem.
@@ -48,7 +56,14 @@ Bez AI aplikacja działa w pełni: kwestionariusz, profil, dobór opisów, podsu
 
 ### AI i prywatność
 
-Tryby (Ustawienia → AI) jak w [Skrybie](https://github.com/z0z6/skryba): **Bez AI** (domyślnie), **Lokalny model** (Ollama, np. Bielik), **konta ChatGPT / Google Gemini / Claude** (logowanie oficjalnym programem, plan darmowy = tryb próbny), **klucz API Claude** (zaawansowane; jedyna opcja na Androidzie).
+Tryby (Ustawienia → AI) jak w [Skrybie](https://github.com/z0z6/skryba): **Bez AI** (domyślnie), **Lokalny model** (LM Studio lub Ollama), **konta ChatGPT / Google Gemini / Claude** (logowanie oficjalnym programem, plan darmowy = tryb próbny), **klucz API Claude** (zaawansowane; jedyna opcja na Androidzie).
+
+### Model lokalny: LM Studio, Ollama i pliki GGUF
+
+- Aplikacja sama wykrywa **LM Studio** (program `lms`, serwer `127.0.0.1:1234`) i **Ollama** oraz pokazuje wszystkie pobrane w nich modele – wystarczy kliknąć „Używaj”.
+- **Plik `.gguf`** można przeciągnąć do okna (albo „Wybierz plik…”). Aplikacja czyta metadane pliku, rozpoznaje model (Gemma 4, Bielik, PLLuM, Qwen, …), kwantyzację, MoE i długość kontekstu, ostrzega przed plikiem `mmproj` lub zbyt dużym dla RAM i dodaje model do LM Studio (`lms import`, bez kopiowania, gdy to możliwe) albo do Ollama (`ollama create` z Modelfile z parametrami rodziny modelu).
+- Przy pierwszym użyciu aplikacja uruchamia serwer LM Studio i ładuje model z kontekstem 16K (domyślne 4K w LM Studio nie mieści całej oceny); przycisk „Załaduj teraz” robi to z wyprzedzeniem.
+- Zalecane: **Gemma 4 26B A4B** (`gemma4:26b`, model MoE – dobry dla agenta, sprawny na laptopie z 32 GB RAM) i **Bielik 11B v3.1** (`SpeakLeash/bielik-11b-v3.1-instruct:Q4_K_M` – najbardziej naturalna polszczyzna, do wygładzania).
 
 - Do modelu trafia wyłącznie materiał po pseudonimizacji: imię, nazwisko (także odmienione), PESEL, data urodzenia i adres są zastępowane znacznikami albo pomijane; kartoteka nie jest wysyłana nigdy.
 - **Strażnik prywatności** sprawdza każde zapytanie przed wysyłką do dostawcy nielokalnego i blokuje je, jeśli zostały dane osobowe.
