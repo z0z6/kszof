@@ -1,7 +1,7 @@
 {
   "name": "kszof-sosw",
   "productName": "KSzOF-SOSW",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "KSzOF-SOSW – szkolna ocena funkcjonalna ucznia SOSW (szkoła podstawowa, branżowa, przysposabiająca do pracy): kwestionariusz w obszarach ICF, bank gotowych opisów, kategorie diagnostyczne i agent AI tworzący ocenę opisową do DOCX i PDF.",
   "main": "src/main/main.js",
   "author": "z0z6",
@@ -18,11 +18,10 @@
     "questionnaire": "node scripts/build-questionnaire.js",
     "dist:linux": "electron-builder --linux AppImage deb --publish never",
     "dist:win": "electron-builder --win nsis portable --publish never",
-    "dist:mac": "electron-builder --mac dmg zip --publish never",
-    "android:sync": "node scripts/copy-vendor.js && cap sync android"
+    "android:sync": "node scripts/copy-vendor.js && cap sync android",
+    "dist:win7": "node scripts/build-win7.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.8.0",
     "@capacitor/android": "^8.6.2",
     "@capacitor/core": "^8.6.2",
     "@capacitor/filesystem": "^8.1.5",
@@ -88,19 +87,6 @@
     },
     "portable": {
       "artifactName": "KSzOF-SOSW-${version}-portable.exe"
-    },
-    "mac": {
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "icon": "build/icon.png",
-      "category": "public.app-category.education",
-      "identity": null,
-      "hardenedRuntime": false
-    },
-    "dmg": {
-      "artifactName": "KSzOF-SOSW-${version}-mac-${arch}.${ext}"
     }
   },
   "desktopName": "kszof-sosw.desktop"

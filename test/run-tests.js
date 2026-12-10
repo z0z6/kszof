@@ -317,6 +317,36 @@ test('aktualizacja banku: stare teksty domyślne → nowe, edytowane bez zmian',
   }
 });
 
+test('klucz API Claude bez SDK (https) – treść, nagłówki, błąd 401', async () => {
+  const https = require('https');
+  const { EventEmitter } = require('events');
+  const orig = https.request;
+  let sent = null;
+  let status = 200;
+  https.request = (opts, cb) => {
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.end = (data) => {
+      sent = { opts, body: JSON.parse(String(data)) };
+      const res = new EventEmitter(); res.statusCode = status; res.setEncoding = () => {};
+      cb(res);
+      res.emit('data', JSON.stringify(status === 200 ? { content: [{ type: 'text', text: '{"ok":true}' }], usage: {} } : { error: { message: 'invalid x-api-key' } }));
+      res.emit('end');
+    };
+    return req;
+  };
+  try {
+    const { ApiProvider } = require('../src/main/ai/providers.js');
+    const p = new ApiProvider({ ai: { apiModel: 'claude-sonnet-5-5' } }, () => 'sk-test');
+    const r = await p.run({ system: 's', prompt: 'p' });
+    assert.strictEqual(r.text, '{"ok":true}');
+    assert.strictEqual(sent.opts.hostname, 'api.anthropic.com'); assert.strictEqual(sent.opts.headers['x-api-key'], 'sk-test');
+    assert.strictEqual(sent.body.model, 'claude-sonnet-5-5');
+    status = 401;
+    await assert.rejects(p.run({ system: 's', prompt: 'p' }), /nieprawidłowy/);
+  } finally { https.request = orig; }
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; console.log('  ✓', name); } catch (e) { failed++; console.log('  ✗', name, '\n    ', e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n     ') : e); }

@@ -697,3 +697,19 @@ body.mobile .engine-row { grid-template-columns: 1fr; }
 .rules-list { margin: 4px 0 12px; padding: 0 18px 0 38px; line-height: 1.5; }
 .rules-list li { margin: 3px 0; }
 .area-nos { display: inline-flex; gap: 4px; }
+
+/* Windows 7 (Electron 22 / Chromium 108 nie zna color-mix): zamienniki bez półprzezroczystych odcieni */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .toolbar { background: var(--bg); }
+  .toast { background: var(--card); }
+  .card.area > .cat-head, .q-row.answered, .sub.filled, .sub.diag.filled, .lib-cat:hover, .lib-cat.active, .model-row.on { background: var(--bg-2); }
+  .q-row.answered:hover, .pick.lvl:hover, .lvl-pill:hover { background: var(--bg-3); }
+  .pick.lvl, .sub.diag .pick:not(.lvl), .area-main .lib-cat-head .cat-name { border-color: var(--c); }
+  .pick.lvl.on { box-shadow: none; }
+  .pick.lvl.suggest:not(.on) { background: var(--card); }
+  .check.box.on { border-color: var(--accent); }
+  .area-main .lib-sub { border-top: 3px solid var(--c); }
+  .lvl-pill { border: 1px solid var(--c); }
+  .gguf-card { border: 1px solid var(--green); background: var(--card); }
+  .day.absent-day { background: var(--card); }
+}

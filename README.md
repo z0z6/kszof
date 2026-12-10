@@ -76,14 +76,14 @@ GitHub Actions (`.github/workflows/build.yml`) buduje przy każdym pushu na `mai
 | Platforma | Plik |
 |---|---|
 | Windows | `KSzOF-SOSW-<wersja>-instalator.exe` (dla bieżącego użytkownika) i `KSzOF-SOSW-<wersja>-portable.exe` |
-| macOS | `.dmg` i `.zip` dla Apple Silicon (arm64) i Intel (x64) |
+| Windows 7/8/8.1 x64 | `KSzOF-SOSW-<wersja>-win7-instalator.exe` i `…-win7-portable.exe` (Electron 22) |
 | Linux | `.AppImage` i `.deb` |
 | Android | `.apk` (Capacitor) |
 
 Tag `v*` (np. `v1.0.0`) publikuje wszystkie pliki jako wydanie.
 
 - **Windows**: pliki są niepodpisane – SmartScreen pokaże ostrzeżenie („Więcej informacji → Uruchom mimo to”), a Smart App Control może je zablokować.
-- **macOS**: aplikacja nie jest podpisana certyfikatem Apple – przy pierwszym uruchomieniu kliknij ikonę prawym przyciskiem → **Otwórz** (albo Ustawienia systemowe → Prywatność i ochrona → „Otwórz mimo to”).
+- **Windows 7/8/8.1**: osobna kompilacja na Electronie 22 (ostatnim działającym na tych systemach; bez nowych poprawek bezpieczeństwa). Działają: kwestionariusz, bank opisów, kategorie diagnostyczne, dobór opisów, eksport DOCX/PDF, kartoteka i agent AI z kluczem API Claude. Programy kont AI (ChatGPT, Gemini, Claude Code), LM Studio i Ollama wymagają Windows 10 lub nowszego – aplikacja informuje o tym w Ustawieniach → AI. Budowanie lokalne: `npm run dist:win7` (na Windows).
 - **Android**: bez sekretów podpisu powstaje APK testowy (klucz debug). Dla stałego klucza (aktualizacje bez utraty danych) dodaj sekrety `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Na telefonie: oceny, kwestionariusz, bank opisów, DOCX/PDF przez „Udostępnij”, agent AI z kluczem API Claude.
 
 ## Rozwój

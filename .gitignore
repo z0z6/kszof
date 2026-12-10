@@ -7,3 +7,4 @@ test/*.jpg
 .DS_Store
 src/renderer/vendor/
 android/
+dist-win7/

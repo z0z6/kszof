@@ -35,8 +35,8 @@ contextBridge.exposeInMainWorld('api', {
   localImport: (file, engine) => call('local:import', file, engine),
   localUse: (engine, name) => call('local:use', engine, name),
   localWarmup: () => call('local:warmup'),
-  // ścieżka pliku przeciągniętego do okna (Electron 32+: File.path nie istnieje)
-  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch (_) { return ''; } },
+  // ścieżka pliku przeciągniętego do okna (Electron 32+: webUtils; Electron 22 dla Windows 7: File.path)
+  pathForFile: (file) => { try { return webUtils && webUtils.getPathForFile ? webUtils.getPathForFile(file) : file.path || ''; } catch (_) { return (file && file.path) || ''; } },
   getLibrary: () => call('library:get'),
   setLibrary: (lib) => call('library:set', lib),
   resetLibrary: () => call('library:reset'),

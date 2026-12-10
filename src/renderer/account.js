@@ -601,6 +601,11 @@ function settingsAi() {
   const s = state.settings;
   const view = state.aiView || aiViewOf(s.ai.provider);
   const parts = [modeCards()];
+  if (state.info && state.info.legacyWindows) {
+    parts.unshift(h('div', { class: 'note-box warn' }, iconEl('info', 16), h('div', null,
+      h('b', null, 'Windows 7/8 – wersja zgodności. '),
+      'Programy kont AI (ChatGPT, Gemini, Claude Code) oraz LM Studio i Ollama wymagają Windows 10 lub nowszego. Na tym komputerze agent AI działa przez klucz API Claude (Konto AI → Ustawienia zaawansowane). Kwestionariusz, bank opisów i eksport DOCX/PDF działają w pełni bez AI.')));
+  }
 
   if (view === 'none') {
     parts.push(h('div', { class: 'card card-pad info-card' }, iconEl('pen', 18), h('div', null,

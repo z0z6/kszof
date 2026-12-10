@@ -299,7 +299,8 @@ function handle(channel, fn) {
 }
 
 function registerIpc() {
-  handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dataDir, portable: !!portableDir }));
+  // legacyWindows: Windows 7/8/8.1 (wersja na Electronie 22) – programy kont AI, Ollama i LM Studio wymagają Windows 10+
+  handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dataDir, portable: !!portableDir, legacyWindows: process.platform === 'win32' && parseFloat(require('os').release()) < 10, electron: process.versions.electron }));
 
   handle('window:control', (action) => {
     if (!win) return false;

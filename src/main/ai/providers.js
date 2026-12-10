@@ -352,19 +352,40 @@ class ApiProvider {
   get isLocal() { return false; }
   get tier() { return 'paid'; }
 
-  client() {
-    const key = this.getKey();
-    if (!key) throw aiError('Brak klucza API. Wklej klucz w Ustawieniach → AI → Zaawansowane.', 'AI_AUTH');
-    const Anthropic = require('@anthropic-ai/sdk');
-    const Ctor = Anthropic.default || Anthropic.Anthropic || Anthropic;
-    return new Ctor({ apiKey: key, maxRetries: 2, timeout: 5 * 60 * 1000 });
+  // Zapytanie przez moduł https (bez SDK) – działa także w wersji dla Windows 7 (Electron 22, Node 16 bez fetch).
+  post(body, key, timeoutMs = 5 * 60 * 1000) {
+    const https = require('https');
+    const data = Buffer.from(JSON.stringify(body));
+    return new Promise((resolve, reject) => {
+      const req = https.request({ hostname: 'api.anthropic.com', path: '/v1/messages', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': data.length, 'x-api-key': key, 'anthropic-version': '2023-06-01' } }, (res) => {
+        let all = '';
+        res.setEncoding('utf8');
+        res.on('data', (d) => { all += d; });
+        res.on('end', () => {
+          let j = null;
+          try { j = JSON.parse(all); } catch (_) { /* nie JSON */ }
+          if (res.statusCode >= 400) { const e = new Error((j && j.error && j.error.message) || `HTTP ${res.statusCode}`); e.status = res.statusCode; reject(e); return; }
+          resolve(j || {});
+        });
+      });
+      req.on('error', reject);
+      req.setTimeout(timeoutMs, () => req.destroy(new Error('Claude API nie odpowiedziało w wyznaczonym czasie.')));
+      req.end(data);
+    });
   }
 
   async run({ system, prompt, maxTokens = 8000 }) {
-    const client = this.client();
+    const key = this.getKey();
+    if (!key) throw aiError('Brak klucza API. Wklej klucz w Ustawieniach → AI → Zaawansowane.', 'AI_AUTH');
     try {
-      const res = await client.messages.create({ model: modelFor(this.settings.ai, 'api'), max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }] });
-      return { text: res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), usage: res.usage };
+      let res;
+      for (let attempt = 0; ; attempt++) {
+        try { res = await this.post({ model: modelFor(this.settings.ai, 'api'), max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }] }, key); break; } catch (e) {
+          if (attempt < 2 && (e.status === 529 || e.status >= 500 || /ECONNRESET|socket hang up/i.test(e.message))) { await new Promise((r) => setTimeout(r, 2000 * (attempt + 1))); continue; }
+          throw e;
+        }
+      }
+      return { text: (res.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n'), usage: res.usage };
     } catch (e) {
       if (e && (e.status === 429 || RX_LIMIT.test(e.message || ''))) throw aiError('Osiągnięto limit klucza API Claude. Spróbuj później.', 'AI_LIMIT');
       if (e && e.status === 401) throw aiError('Klucz API Claude jest nieprawidłowy.', 'AI_AUTH');
